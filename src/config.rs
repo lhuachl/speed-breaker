@@ -13,6 +13,10 @@ pub struct Config {
     pub log_filter: String,
     pub auth: AuthConfig,
     pub rate_limit: RateLimitConfig,
+    /// SMTP de salida; `None` desactiva el correo (y la creación de invitaciones).
+    pub mail: Option<MailConfig>,
+    /// URL pública de la aplicación, base de los enlaces enviados por correo.
+    pub app_base_url: String,
 }
 
 /// Secretos fuera de `Debug`: nunca deben aparecer en logs.
@@ -42,6 +46,8 @@ impl fmt::Debug for Config {
             .field("log_filter", &self.log_filter)
             .field("auth", &self.auth)
             .field("rate_limit", &self.rate_limit)
+            .field("mail", &self.mail)
+            .field("app_base_url", &self.app_base_url)
             .finish()
     }
 }
@@ -86,6 +92,47 @@ impl Default for RateLimitConfig {
             login_attempts_per_email: 10,
             trust_forwarded_for: false,
         }
+    }
+}
+
+/// Seguridad de la conexión SMTP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmtpSecurity {
+    /// Sin cifrado. Solo para desarrollo local (Mailpit).
+    None,
+    /// Conexión en claro que se eleva a TLS (puerto 587, OCI Email Delivery).
+    StartTls,
+    /// TLS desde el inicio (puerto 465).
+    Tls,
+}
+
+/// Servidor SMTP de salida.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MailConfig {
+    /// Host SMTP.
+    pub host: String,
+    /// Puerto SMTP.
+    pub port: u16,
+    /// Usuario SMTP, si el servidor exige autenticación.
+    pub username: Option<String>,
+    /// Contraseña SMTP. Nunca aparece en `Debug`.
+    pub password: Option<String>,
+    /// Modo de cifrado.
+    pub security: SmtpSecurity,
+    /// Remitente, por ejemplo `Speed-Breaker <no-reply@ejemplo.com>`.
+    pub from: String,
+}
+
+impl fmt::Debug for MailConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MailConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("username", &self.username.as_ref().map(|_| "<set>"))
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("security", &self.security)
+            .field("from", &self.from)
+            .finish()
     }
 }
 
@@ -181,6 +228,42 @@ impl Config {
             )?,
         };
 
+        let mail = match lookup("SMTP_HOST").filter(|v| !v.trim().is_empty()) {
+            None => None,
+            Some(host) => {
+                let port_raw = get("SMTP_PORT", "587");
+                let port = port_raw.parse::<u16>().map_err(|_| ConfigError::Invalid {
+                    name: "SMTP_PORT",
+                    reason: format!("'{port_raw}' is not a valid port"),
+                })?;
+                let security = match get("SMTP_SECURITY", "starttls")
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "none" => SmtpSecurity::None,
+                    "starttls" => SmtpSecurity::StartTls,
+                    "tls" => SmtpSecurity::Tls,
+                    other => {
+                        return Err(ConfigError::Invalid {
+                            name: "SMTP_SECURITY",
+                            reason: format!("'{other}' must be none, starttls or tls"),
+                        });
+                    }
+                };
+                Some(MailConfig {
+                    host,
+                    port,
+                    username: lookup("SMTP_USERNAME").filter(|v| !v.trim().is_empty()),
+                    password: lookup("SMTP_PASSWORD").filter(|v| !v.trim().is_empty()),
+                    security,
+                    from: required("MAIL_FROM")?,
+                })
+            }
+        };
+        let app_base_url = get("APP_BASE_URL", "http://localhost:8080")
+            .trim_end_matches('/')
+            .to_owned();
+
         Ok(Self {
             app_env: get("APP_ENV", "development"),
             host: get("APP_HOST", "127.0.0.1"),
@@ -195,6 +278,8 @@ impl Config {
                 google,
             },
             rate_limit,
+            mail,
+            app_base_url,
         })
     }
 
@@ -291,6 +376,44 @@ mod tests {
         let mut flag = base();
         flag.push(("TRUST_FORWARDED_FOR", "maybe"));
         assert!(Config::from_lookup(lookup(&flag)).is_err());
+    }
+
+    #[test]
+    fn mail_is_disabled_without_smtp_host() {
+        let config = Config::from_lookup(lookup(&base())).unwrap();
+        assert!(config.mail.is_none());
+        assert_eq!(config.app_base_url, "http://localhost:8080");
+    }
+
+    #[test]
+    fn smtp_host_requires_a_sender_and_a_valid_security_mode() {
+        let mut no_from = base();
+        no_from.push(("SMTP_HOST", "smtp.example.com"));
+        assert_eq!(
+            Config::from_lookup(lookup(&no_from)),
+            Err(ConfigError::Missing("MAIL_FROM"))
+        );
+
+        let mut bad_mode = no_from.clone();
+        bad_mode.push(("MAIL_FROM", "no-reply@example.com"));
+        bad_mode.push(("SMTP_SECURITY", "ssl3"));
+        assert!(Config::from_lookup(lookup(&bad_mode)).is_err());
+    }
+
+    #[test]
+    fn smtp_password_is_never_printed() {
+        let mut pairs = base();
+        pairs.push(("SMTP_HOST", "smtp.example.com"));
+        pairs.push(("MAIL_FROM", "no-reply@example.com"));
+        pairs.push(("SMTP_PASSWORD", "smtp-super-secret"));
+        pairs.push(("APP_BASE_URL", "https://app.example.com/"));
+        let config = Config::from_lookup(lookup(&pairs)).unwrap();
+        assert_eq!(
+            config.mail.as_ref().unwrap().security,
+            SmtpSecurity::StartTls
+        );
+        assert_eq!(config.app_base_url, "https://app.example.com");
+        assert!(!format!("{config:?}").contains("smtp-super-secret"));
     }
 
     #[test]
