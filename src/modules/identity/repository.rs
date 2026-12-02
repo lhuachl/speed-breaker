@@ -55,6 +55,19 @@ pub struct InvitationRow {
     pub created_at: DateTime<Utc>,
 }
 
+/// Datos necesarios para escribir el correo de una invitación.
+#[derive(Debug, Clone, FromRow)]
+pub struct InvitationEmailRow {
+    pub id: Uuid,
+    pub email: String,
+    pub role: String,
+    pub expires_at: DateTime<Utc>,
+    pub accepted_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub workspace_name: String,
+    pub inviter_name: String,
+}
+
 #[derive(Debug, Clone, FromRow)]
 pub struct SessionRow {
     pub id: Uuid,
@@ -396,6 +409,42 @@ pub async fn list_invitations(
     .bind(page.fetch_limit())
     .fetch_all(exec)
     .await
+}
+
+/// Invitación con el nombre del workspace y de quien invita, para el correo.
+pub async fn find_invitation_for_email(
+    exec: impl PgExecutor<'_>,
+    id: Uuid,
+) -> sqlx::Result<Option<InvitationEmailRow>> {
+    sqlx::query_as::<_, InvitationEmailRow>(
+        "SELECT i.id, i.email, i.role, i.expires_at, i.accepted_at, i.revoked_at,
+                w.name AS workspace_name, u.display_name AS inviter_name
+         FROM workspace_invitations i
+         JOIN workspaces w ON w.id = i.workspace_id
+         JOIN users u ON u.id = i.invited_by
+         WHERE i.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(exec)
+    .await
+}
+
+/// Sustituye el hash del token de una invitación pendiente. Cada envío genera un
+/// token nuevo; el anterior deja de valer. Devuelve 0 si ya no está pendiente.
+pub async fn set_invitation_token_hash(
+    exec: impl PgExecutor<'_>,
+    id: Uuid,
+    token_hash: &str,
+) -> sqlx::Result<u64> {
+    sqlx::query(
+        "UPDATE workspace_invitations SET token_hash = $2
+         WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL",
+    )
+    .bind(id)
+    .bind(token_hash)
+    .execute(exec)
+    .await
+    .map(|r| r.rows_affected())
 }
 
 /// Una invitación concreta de un workspace.

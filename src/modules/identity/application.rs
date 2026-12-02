@@ -11,6 +11,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::config::AuthConfig;
+use crate::infrastructure::jobs::{self, NewJob};
+use crate::infrastructure::mail::OutgoingEmail;
 use crate::modules::identity::domain::{
     GoogleLink, Role, assignable, decide_google_link, normalize_email, validate_api_key_name,
     validate_display_name, validate_password, validate_timezone, validate_workspace_name,
@@ -83,13 +85,6 @@ pub struct InvitationView {
     pub status: &'static str,
     pub expires_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct CreatedInvitation {
-    pub invitation: InvitationView,
-    /// Se muestra una sola vez. Solo se guarda su hash.
-    pub token: String,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -615,7 +610,7 @@ pub async fn create_invitation(
     invited_by: Uuid,
     email_raw: &str,
     role: Role,
-) -> Result<CreatedInvitation, AppError> {
+) -> Result<InvitationView, AppError> {
     let email = normalize_email(email_raw)?;
     let role = assignable(role)?;
     if role > actor_role {
@@ -623,28 +618,100 @@ pub async fn create_invitation(
     }
 
     let id = new_id();
-    let token = new_invitation_token();
     let expires_at = Utc::now() + Duration::days(INVITATION_TTL_DAYS);
+    // El token real se genera al enviar el correo. Hasta entonces la fila lleva el
+    // hash de un token aleatorio que nadie conoce, así que no se puede aceptar.
+    let placeholder_hash = hash_token(&new_invitation_token());
+
+    let mut tx = db.begin().await?;
     repo::insert_invitation(
-        db,
+        &mut *tx,
         id,
         workspace_id,
         &email,
         role.as_str(),
-        &hash_token(&token),
+        &placeholder_hash,
         invited_by,
         expires_at,
     )
     .await?;
-
-    let now = Utc::now();
-    let row = repo::find_invitation(db, workspace_id, id)
+    // Outbox transaccional: el envío solo existe si la invitación se confirmó.
+    jobs::enqueue(
+        &mut *tx,
+        NewJob {
+            kind: SEND_INVITATION_JOB,
+            payload: serde_json::json!({ "invitation_id": id }),
+            run_at: Utc::now(),
+            dedupe_key: None,
+        },
+    )
+    .await?;
+    let row = repo::find_invitation(&mut *tx, workspace_id, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(CreatedInvitation {
-        invitation: invitation_view(&row, now)?,
-        token,
-    })
+    tx.commit().await?;
+
+    invitation_view(&row, Utc::now())
+}
+
+/// Tipo del job que envía el correo de una invitación. Lo procesa
+/// `identity::jobs::send_invitation_handler`.
+pub const SEND_INVITATION_JOB: &str = "identity.send_invitation";
+
+/// Prepara el correo de una invitación pendiente: genera un token nuevo, guarda
+/// solo su hash y devuelve el correo con el enlace. `None` si la invitación ya
+/// no está pendiente (aceptada, revocada o vencida) y no hay nada que enviar.
+pub async fn prepare_invitation_email(
+    db: &PgPool,
+    invitation_id: Uuid,
+    app_base_url: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<OutgoingEmail>, AppError> {
+    let Some(row) = repo::find_invitation_for_email(db, invitation_id).await? else {
+        return Ok(None);
+    };
+    if row.accepted_at.is_some() || row.revoked_at.is_some() || row.expires_at <= now {
+        return Ok(None);
+    }
+
+    let token = new_invitation_token();
+    if repo::set_invitation_token_hash(db, row.id, &hash_token(&token)).await? == 0 {
+        return Ok(None);
+    }
+
+    let role = parse_role(&row.role)?;
+    Ok(Some(invitation_email(
+        &row.email,
+        &row.inviter_name,
+        &row.workspace_name,
+        role,
+        &format!("{app_base_url}/invitations/accept?token={token}"),
+        row.expires_at,
+    )))
+}
+
+/// Texto del correo de invitación.
+pub fn invitation_email(
+    to: &str,
+    inviter_name: &str,
+    workspace_name: &str,
+    role: Role,
+    accept_url: &str,
+    expires_at: DateTime<Utc>,
+) -> OutgoingEmail {
+    OutgoingEmail {
+        to: to.to_owned(),
+        subject: format!("{inviter_name} te invitó a «{workspace_name}» en Speed-Breaker"),
+        text_body: format!(
+            "Hola:\n\n\
+             {inviter_name} te invitó al workspace «{workspace_name}» en Speed-Breaker con el rol {role}.\n\n\
+             Para aceptar, inicia sesión con esta dirección de correo y abre este enlace:\n\
+             {accept_url}\n\n\
+             La invitación caduca el {expires} (UTC). Si no esperabas este correo, puedes ignorarlo.\n",
+            role = role.as_str(),
+            expires = expires_at.format("%Y-%m-%d %H:%M"),
+        ),
+    }
 }
 
 pub async fn list_invitations(
@@ -813,4 +880,33 @@ pub async fn purge_expired(db: &PgPool, now: DateTime<Utc>) -> Result<PurgeRepor
         oauth_states,
         sessions,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn invitation_email_names_the_workspace_role_and_link() {
+        let expires = Utc.with_ymd_and_hms(2026, 12, 9, 10, 30, 0).unwrap();
+        let email = invitation_email(
+            "bea@example.com",
+            "Ana",
+            "Finanzas casa",
+            Role::Editor,
+            "https://app.example.com/invitations/accept?token=sbi_abc",
+            expires,
+        );
+        assert_eq!(email.to, "bea@example.com");
+        assert!(email.subject.contains("Ana"));
+        assert!(email.subject.contains("Finanzas casa"));
+        assert!(email.text_body.contains("editor"));
+        assert!(
+            email
+                .text_body
+                .contains("https://app.example.com/invitations/accept?token=sbi_abc")
+        );
+        assert!(email.text_body.contains("2026-12-09 10:30"));
+    }
 }

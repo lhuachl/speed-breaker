@@ -11,8 +11,8 @@ use utoipa::{
 };
 
 use crate::modules::identity::application::{
-    ApiKeyView, AuthOutcome, CreatedApiKey, CreatedInvitation, InvitationView, MemberView,
-    TokenPair, UserView, WorkspaceView,
+    ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberView, TokenPair, UserView,
+    WorkspaceView,
 };
 use crate::modules::identity::domain::Role;
 use crate::modules::identity::http as identity;
@@ -64,7 +64,6 @@ use crate::modules::identity::http as identity;
         WorkspaceView,
         MemberView,
         InvitationView,
-        CreatedInvitation,
         ApiKeyView,
         CreatedApiKey,
         Role,

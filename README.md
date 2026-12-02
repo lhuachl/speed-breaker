@@ -20,7 +20,6 @@ Life OS al estilo Notion, centrado en productividad y finanzas. Es un **monolito
 **To-do conocidos**
 
 - **Google OAuth:** el flujo OIDC existe en el código, pero nunca se probó contra Google y no forma parte de la primera versión. Sin `GOOGLE_CLIENT_ID` sus rutas responden 503.
-- Pendiente de Fase 2 en curso: envío de invitaciones por correo.
 
 ## Stack
 
@@ -32,7 +31,7 @@ Requisitos: Rust estable, Docker.
 
 ```bash
 cp .env.example .env          # ajusta JWT_SECRET (mínimo 32 caracteres)
-docker compose up -d db       # PostgreSQL 17 en localhost:5432
+docker compose up -d db mailpit   # PostgreSQL 17 y SMTP de desarrollo (http://localhost:8025)
 cargo run                     # aplica migraciones y escucha en APP_HOST:APP_PORT
 ```
 

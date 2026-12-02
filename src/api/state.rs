@@ -4,6 +4,7 @@ use sqlx::PgPool;
 
 use crate::api::rate_limit::RateLimits;
 use crate::config::{AuthConfig, RateLimitConfig};
+use crate::infrastructure::mail::Mailer;
 use crate::modules::identity::google::GoogleOauth;
 
 /// Estado compartido por todos los handlers. Solo dependencias de infraestructura
@@ -18,6 +19,8 @@ pub struct AppState {
     pub google: Option<Arc<GoogleOauth>>,
     /// Límites en memoria de las rutas de autenticación (una sola instancia, ADR 0007).
     pub rate_limits: Arc<RateLimits>,
+    /// Correo saliente. Desactivado por defecto.
+    pub mailer: Mailer,
 }
 
 impl AppState {
@@ -28,7 +31,14 @@ impl AppState {
             auth: Arc::new(auth),
             google: None,
             rate_limits: Arc::new(RateLimits::new(rate_limit)),
+            mailer: Mailer::Disabled,
         }
+    }
+
+    /// Configura el correo saliente.
+    pub fn with_mailer(mut self, mailer: Mailer) -> Self {
+        self.mailer = mailer;
+        self
     }
 
     /// Activa (o deja desactivado con `None`) el inicio de sesión con Google.

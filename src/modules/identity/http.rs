@@ -16,8 +16,8 @@ use crate::api::extractors::{ApiJson, ApiPath, ApiQuery, CurrentUser, WorkspaceC
 use crate::api::rate_limit::AuthRateLimit;
 use crate::api::state::AppState;
 use crate::modules::identity::application::{
-    self as identity, ApiKeyView, AuthOutcome, CreatedApiKey, CreatedInvitation, InvitationView,
-    MemberView, TokenPair, UserView, WorkspaceView,
+    self as identity, ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberView,
+    TokenPair, UserView, WorkspaceView,
 };
 use crate::modules::identity::domain::Role;
 use crate::shared::errors::AppError;
@@ -409,19 +409,29 @@ pub async fn remove_member(
 
 // ------------------------------------------------------------ invitaciones
 
-/// Crea una invitación. El token se devuelve una sola vez.
+/// Crea una invitación y encola su correo. El token solo viaja por correo:
+/// nunca aparece en la respuesta ni se guarda en claro.
 #[utoipa::path(
     post, path = "/api/v1/workspaces/{workspace_id}/invitations", tag = "workspaces",
     security(("bearer" = [])),
     params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
     request_body = CreateInvitationRequest,
-    responses((status = 201, body = CreatedInvitation), (status = 401), (status = 403), (status = 422))
+    responses(
+        (status = 201, description = "Invitation created; the token is sent by email only", body = InvitationView),
+        (status = 401),
+        (status = 403),
+        (status = 422),
+        (status = 503, description = "Outgoing mail is not configured")
+    )
 )]
 pub async fn create_invitation(
     State(state): State<AppState>,
     ctx: WorkspaceCtx,
     ApiJson(body): ApiJson<CreateInvitationRequest>,
-) -> Result<(StatusCode, Json<CreatedInvitation>), AppError> {
+) -> Result<(StatusCode, Json<InvitationView>), AppError> {
+    if !state.mailer.is_enabled() {
+        return Err(AppError::Unavailable { dependency: "mail" });
+    }
     ctx.require(Role::Admin)?;
     let inviter = ctx.require_user()?;
     let created = identity::create_invitation(

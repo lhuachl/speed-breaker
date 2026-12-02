@@ -332,13 +332,14 @@ async fn invitation_is_accepted_only_by_the_invited_email(db: PgPool) {
     let stranger = register(&db, "stranger@example.com").await;
     let ws = create_shared(&db, &owner, "Team").await;
 
-    let (_, created) = Client::with_token(&db, &owner.access)
+    let (status, _) = Client::with_token(&db, &owner.access)
         .post(
             &format!("/api/v1/workspaces/{ws}/invitations"),
             json!({ "email": "intended@example.com", "role": "editor" }),
         )
         .await;
-    let token = created["token"].as_str().unwrap().to_owned();
+    assert_eq!(status, StatusCode::CREATED);
+    let token = invitation_token_for(&db, "intended@example.com").await;
 
     let (status, _) = Client::with_token(&db, &stranger.access)
         .post("/api/v1/invitations/accept", json!({ "token": token }))
@@ -352,13 +353,14 @@ async fn an_accepted_invitation_cannot_be_reused(db: PgPool) {
     let guest = register(&db, "reuse-guest@example.com").await;
     let ws = create_shared(&db, &owner, "Team").await;
 
-    let (_, created) = Client::with_token(&db, &owner.access)
+    let (status, _) = Client::with_token(&db, &owner.access)
         .post(
             &format!("/api/v1/workspaces/{ws}/invitations"),
             json!({ "email": "reuse-guest@example.com", "role": "viewer" }),
         )
         .await;
-    let token = created["token"].as_str().unwrap().to_owned();
+    assert_eq!(status, StatusCode::CREATED);
+    let token = invitation_token_for(&db, "reuse-guest@example.com").await;
     let g = Client::with_token(&db, &guest.access);
 
     assert_eq!(
