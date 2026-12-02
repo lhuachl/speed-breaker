@@ -8,11 +8,15 @@ use axum::{
     http::{HeaderMap, Method, Request, StatusCode, header::AUTHORIZATION},
     response::Response,
 };
+use chrono::Utc;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use speed_breaker::{
     api::{routes::build_router, state::AppState},
     config::{AuthConfig, RateLimitConfig},
+    infrastructure::jobs::{Outcome, Worker},
+    infrastructure::mail::{Mailer, OutgoingEmail},
+    modules::identity::jobs as identity_jobs,
 };
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -35,8 +39,50 @@ pub fn app(db: PgPool) -> Router {
 }
 
 /// Router real con límites propios, para probar el rate limiting.
+/// Base de los enlaces de los correos de prueba.
+pub const TEST_BASE_URL: &str = "http://speed-breaker.test";
+
 pub fn app_with_limits(db: PgPool, limits: RateLimitConfig) -> Router {
-    build_router(AppState::new(db, test_auth(), &limits))
+    // Con correo habilitado: los correos de las peticiones HTTP no se envían aquí,
+    // sino cuando la prueba procesa la cola con `deliver_invitation_emails`.
+    build_router(AppState::new(db, test_auth(), &limits).with_mailer(Mailer::memory().0))
+}
+
+/// Router sin correo configurado.
+pub fn app_without_mail(db: PgPool) -> Router {
+    build_router(AppState::new(db, test_auth(), &RateLimitConfig::default()))
+}
+
+/// Procesa los envíos de invitación pendientes y devuelve los correos enviados.
+pub async fn deliver_invitation_emails(db: &PgPool) -> Vec<OutgoingEmail> {
+    let (mailer, outbox) = Mailer::memory();
+    let worker = Worker::new(db.clone()).register(
+        identity_jobs::SEND_INVITATION,
+        identity_jobs::send_invitation_handler(mailer, TEST_BASE_URL.to_owned()),
+    );
+    while worker.run_once(Utc::now()).await.expect("job queue") != Outcome::Idle {}
+    outbox.sent()
+}
+
+/// Token de invitación contenido en el enlace de un correo.
+pub fn token_from(email: &OutgoingEmail) -> String {
+    let start = email.text_body.find("token=").expect("link with token") + "token=".len();
+    email.text_body[start..]
+        .split_whitespace()
+        .next()
+        .expect("token value")
+        .to_owned()
+}
+
+/// Entrega los correos pendientes y devuelve el token del último enviado a `recipient`.
+pub async fn invitation_token_for(db: &PgPool, recipient: &str) -> String {
+    let emails = deliver_invitation_emails(db).await;
+    let email = emails
+        .iter()
+        .rev()
+        .find(|e| e.to == recipient)
+        .unwrap_or_else(|| panic!("no invitation email for {recipient}"));
+    token_from(email)
 }
 
 pub struct Client {
@@ -199,7 +245,7 @@ pub async fn invite_and_accept(
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "invite failed: {body}");
-    let token = body["token"].as_str().unwrap().to_owned();
+    let token = invitation_token_for(db, invitee_email).await;
 
     let (status, body) = Client::with_token(db, &invitee.access)
         .post("/api/v1/invitations/accept", json!({ "token": token }))

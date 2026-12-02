@@ -13,6 +13,7 @@ use crate::api::{routes::build_router, state::AppState};
 use crate::config::Config;
 use crate::infrastructure::database;
 use crate::infrastructure::jobs::{self, Worker};
+use crate::infrastructure::mail::Mailer;
 use crate::modules::identity::google::GoogleOauth;
 use crate::modules::identity::jobs as identity_jobs;
 
@@ -36,10 +37,19 @@ pub async fn run(config: Config) -> Result<(), BootError> {
 
     // Tareas periódicas: una sola pendiente por tipo gracias a la deduplicación.
     jobs::schedule_once(&pool, identity_jobs::PURGE_EXPIRED, Utc::now()).await?;
-    let worker = Worker::new(pool.clone()).register(
-        identity_jobs::PURGE_EXPIRED,
-        identity_jobs::purge_expired_handler(),
-    );
+    let mailer = Mailer::from_config(config.mail.as_ref())?;
+    if !mailer.is_enabled() {
+        tracing::warn!("outgoing mail is not configured; invitations are disabled");
+    }
+    let worker = Worker::new(pool.clone())
+        .register(
+            identity_jobs::PURGE_EXPIRED,
+            identity_jobs::purge_expired_handler(),
+        )
+        .register(
+            identity_jobs::SEND_INVITATION,
+            identity_jobs::send_invitation_handler(mailer.clone(), config.app_base_url.clone()),
+        );
     let (stop_jobs, jobs_stop_signal) = watch::channel(false);
     let worker_task = tokio::spawn(worker.run(jobs_stop_signal));
 
@@ -51,7 +61,9 @@ pub async fn run(config: Config) -> Result<(), BootError> {
         }
     };
 
-    let state = AppState::new(pool, config.auth.clone(), &config.rate_limit).with_google(google);
+    let state = AppState::new(pool, config.auth.clone(), &config.rate_limit)
+        .with_google(google)
+        .with_mailer(mailer);
     let app = build_router(state);
 
     let listener = TcpListener::bind(config.bind_address()).await?;
