@@ -36,6 +36,16 @@ pub enum AppError {
         message: String,
     },
 
+    #[error("the resource is in a conflicting state")]
+    /// Conflicto (409) con datos estructurados para el cliente, por ejemplo el
+    /// id del recurso que lo provoca.
+    ConflictWith {
+        /// Mensaje para el cliente.
+        message: String,
+        /// Objeto JSON que viaja en `details`.
+        details: Value,
+    },
+
     #[error("the idempotency key was already used with a different request")]
     /// La `Idempotency-Key` ya se usó con otra petición (422).
     IdempotencyKeyReused,
@@ -122,7 +132,7 @@ impl AppError {
             Self::Validation { .. } => ErrorCode::ValidationFailed,
             Self::Unauthenticated => ErrorCode::Unauthenticated,
             Self::Forbidden => ErrorCode::Forbidden,
-            Self::Conflict { .. } => ErrorCode::Conflict,
+            Self::Conflict { .. } | Self::ConflictWith { .. } => ErrorCode::Conflict,
             Self::IdempotencyKeyReused => ErrorCode::IdempotencyKeyReused,
             Self::Timeout => ErrorCode::RequestTimeout,
             Self::RateLimited { .. } => ErrorCode::RateLimited,
@@ -134,7 +144,7 @@ impl AppError {
     /// Mensaje seguro para el cliente. Nunca expone detalles internos.
     pub fn public_message(&self) -> String {
         match self {
-            Self::Conflict { message } => message.clone(),
+            Self::Conflict { message } | Self::ConflictWith { message, .. } => message.clone(),
             Self::Internal { .. } => "An unexpected error occurred.".to_owned(),
             other => other.to_string(),
         }
@@ -143,7 +153,7 @@ impl AppError {
     /// Detalles estructurados para el cliente (siempre un objeto JSON).
     pub fn details(&self) -> Value {
         match self {
-            Self::Validation { details } => details.clone(),
+            Self::Validation { details } | Self::ConflictWith { details, .. } => details.clone(),
             Self::Unavailable { dependency } => json!({ "dependency": dependency }),
             Self::RateLimited { retry_after_secs } => {
                 json!({ "retry_after_seconds": retry_after_secs })
@@ -156,6 +166,14 @@ impl AppError {
     pub fn invalid_field(field: &str, reason: &str) -> Self {
         Self::Validation {
             details: json!({ "fields": { field: reason } }),
+        }
+    }
+
+    /// Atajo para un conflicto (409) con detalles estructurados.
+    pub fn conflict_with(message: &str, details: Value) -> Self {
+        Self::ConflictWith {
+            message: message.to_owned(),
+            details,
         }
     }
 
@@ -188,6 +206,14 @@ mod tests {
     fn missing_row_is_a_not_found_not_an_internal_error() {
         let err = AppError::from(sqlx::Error::RowNotFound);
         assert!(matches!(err, AppError::NotFound));
+    }
+
+    #[test]
+    fn conflict_with_details_keeps_code_message_and_details() {
+        let err = AppError::conflict_with("busy", json!({ "id": "x" }));
+        assert_eq!(err.code(), ErrorCode::Conflict);
+        assert_eq!(err.public_message(), "busy");
+        assert_eq!(err.details(), json!({ "id": "x" }));
     }
 
     #[test]
