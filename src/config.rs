@@ -3,7 +3,7 @@
 use std::env;
 use std::fmt;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub struct Config {
     pub app_env: String,
     pub host: String,
@@ -17,6 +17,8 @@ pub struct Config {
     pub mail: Option<MailConfig>,
     /// URL pública de la aplicación, base de los enlaces enviados por correo.
     pub app_base_url: String,
+    /// Sentry; `None` sin `SENTRY_DSN`.
+    pub sentry: Option<SentryConfig>,
 }
 
 /// Secretos fuera de `Debug`: nunca deben aparecer en logs.
@@ -48,6 +50,7 @@ impl fmt::Debug for Config {
             .field("rate_limit", &self.rate_limit)
             .field("mail", &self.mail)
             .field("app_base_url", &self.app_base_url)
+            .field("sentry", &self.sentry)
             .finish()
     }
 }
@@ -92,6 +95,27 @@ impl Default for RateLimitConfig {
             login_attempts_per_email: 10,
             trust_forwarded_for: false,
         }
+    }
+}
+
+/// Envío de errores a Sentry (ADR 0008).
+#[derive(Clone, PartialEq)]
+pub struct SentryConfig {
+    /// DSN del proyecto. Nunca aparece en `Debug`.
+    pub dsn: String,
+    /// Entorno con el que se etiquetan los eventos (por defecto, `APP_ENV`).
+    pub environment: String,
+    /// Fracción de peticiones con traza de rendimiento, de 0.0 a 1.0.
+    pub traces_sample_rate: f32,
+}
+
+impl fmt::Debug for SentryConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SentryConfig")
+            .field("dsn", &"<redacted>")
+            .field("environment", &self.environment)
+            .field("traces_sample_rate", &self.traces_sample_rate)
+            .finish()
     }
 }
 
@@ -260,12 +284,32 @@ impl Config {
                 })
             }
         };
+        let app_env = get("APP_ENV", "development");
+        let sentry = match lookup("SENTRY_DSN").filter(|v| !v.trim().is_empty()) {
+            None => None,
+            Some(dsn) => {
+                let raw_rate = get("SENTRY_TRACES_SAMPLE_RATE", "0");
+                let traces_sample_rate = raw_rate
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|rate| (0.0..=1.0).contains(rate))
+                    .ok_or_else(|| ConfigError::Invalid {
+                        name: "SENTRY_TRACES_SAMPLE_RATE",
+                        reason: format!("'{raw_rate}' must be a number between 0 and 1"),
+                    })?;
+                Some(SentryConfig {
+                    dsn,
+                    environment: get("SENTRY_ENVIRONMENT", &app_env),
+                    traces_sample_rate,
+                })
+            }
+        };
         let app_base_url = get("APP_BASE_URL", "http://localhost:8080")
             .trim_end_matches('/')
             .to_owned();
 
         Ok(Self {
-            app_env: get("APP_ENV", "development"),
+            app_env,
             host: get("APP_HOST", "127.0.0.1"),
             port,
             database_url,
@@ -280,6 +324,7 @@ impl Config {
             rate_limit,
             mail,
             app_base_url,
+            sentry,
         })
     }
 
@@ -414,6 +459,34 @@ mod tests {
         );
         assert_eq!(config.app_base_url, "https://app.example.com");
         assert!(!format!("{config:?}").contains("smtp-super-secret"));
+    }
+
+    #[test]
+    fn sentry_is_optional_and_inherits_the_environment() {
+        assert!(
+            Config::from_lookup(lookup(&base()))
+                .unwrap()
+                .sentry
+                .is_none()
+        );
+
+        let mut pairs = base();
+        pairs.push(("APP_ENV", "production"));
+        pairs.push(("SENTRY_DSN", "https://public@o0.ingest.sentry.io/1"));
+        pairs.push(("SENTRY_TRACES_SAMPLE_RATE", "0.25"));
+        let config = Config::from_lookup(lookup(&pairs)).unwrap();
+        let sentry = config.sentry.as_ref().unwrap();
+        assert_eq!(sentry.environment, "production");
+        assert_eq!(sentry.traces_sample_rate, 0.25);
+        assert!(!format!("{config:?}").contains("public@o0"));
+    }
+
+    #[test]
+    fn rejects_an_out_of_range_sample_rate() {
+        let mut pairs = base();
+        pairs.push(("SENTRY_DSN", "https://public@o0.ingest.sentry.io/1"));
+        pairs.push(("SENTRY_TRACES_SAMPLE_RATE", "1.5"));
+        assert!(Config::from_lookup(lookup(&pairs)).is_err());
     }
 
     #[test]

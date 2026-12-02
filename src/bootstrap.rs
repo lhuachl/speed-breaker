@@ -14,6 +14,7 @@ use crate::config::Config;
 use crate::infrastructure::database;
 use crate::infrastructure::jobs::{self, Worker};
 use crate::infrastructure::mail::Mailer;
+use crate::infrastructure::telemetry;
 use crate::modules::identity::google::GoogleOauth;
 use crate::modules::identity::jobs as identity_jobs;
 
@@ -21,7 +22,10 @@ pub type BootError = Box<dyn Error + Send + Sync>;
 
 pub fn init_tracing(config: &Config) {
     let filter = EnvFilter::try_new(&config.log_filter).unwrap_or_else(|_| EnvFilter::new("info"));
-    let registry = tracing_subscriber::registry().with(filter);
+    // La capa de Sentry no hace nada si no hay cliente (sin SENTRY_DSN).
+    let registry = tracing_subscriber::registry()
+        .with(filter)
+        .with(telemetry::sentry_layers());
 
     if config.is_production() {
         registry.with(fmt::layer().json()).init();

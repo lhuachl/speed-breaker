@@ -2,6 +2,7 @@
 //! abre un span de tracing con el id y expone el id a `AppError` mediante un
 //! task-local, para que cada error lleve el mismo `request_id` que el log.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::{
@@ -10,6 +11,7 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
+use sentry::{Hub, SentryFutureExt};
 use tracing::Instrument;
 use uuid::Uuid;
 
@@ -59,8 +61,13 @@ pub async fn request_context(req: Request, next: Next) -> Response {
         response
     };
 
+    // Hub propio por petición: los eventos de Sentry llevan el mismo request_id
+    // que los logs. Sin Sentry configurado es un no-op.
+    let hub = Arc::new(Hub::new_from_top(Hub::current()));
+    hub.configure_scope(|scope| scope.set_tag("request_id", &request_id));
+
     let mut response = REQUEST_ID
-        .scope(request_id.clone(), handle.instrument(span))
+        .scope(request_id.clone(), handle.instrument(span).bind_hub(hub))
         .await;
 
     if let Ok(value) = HeaderValue::from_str(&request_id) {
