@@ -11,13 +11,18 @@ use crate::shared::errors::AppError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
+    /// Solo lectura.
     Viewer,
+    /// Lectura y escritura de recursos.
     Editor,
+    /// Gestiona miembros, invitaciones y API keys.
     Admin,
+    /// Propietario; no se modifica ni se quita por la API.
     Owner,
 }
 
 impl Role {
+    /// Nombre del rol en la API y en la base de datos.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Viewer => "viewer",
@@ -27,6 +32,7 @@ impl Role {
         }
     }
 
+    /// Rol a partir de su nombre; `None` si no existe.
     pub fn parse(raw: &str) -> Option<Self> {
         match raw {
             "viewer" => Some(Self::Viewer),
@@ -74,6 +80,7 @@ pub fn normalize_email(raw: &str) -> Result<String, AppError> {
     Ok(email)
 }
 
+/// Exige entre 12 y 128 caracteres.
 pub fn validate_password(raw: &str) -> Result<(), AppError> {
     let len = raw.chars().count();
     if (12..=128).contains(&len) {
@@ -86,6 +93,7 @@ pub fn validate_password(raw: &str) -> Result<(), AppError> {
     }
 }
 
+/// Nombre visible de 1 a 80 caracteres, sin espacios en los extremos.
 pub fn validate_display_name(raw: &str) -> Result<String, AppError> {
     let name = raw.trim();
     if (1..=80).contains(&name.chars().count()) {
@@ -111,6 +119,7 @@ pub fn validate_api_key_name(raw: &str) -> Result<String, AppError> {
     }
 }
 
+/// Nombre de workspace de 1 a 120 caracteres.
 pub fn validate_workspace_name(raw: &str) -> Result<String, AppError> {
     let name = raw.trim();
     if (1..=120).contains(&name.chars().count()) {
@@ -123,6 +132,7 @@ pub fn validate_workspace_name(raw: &str) -> Result<String, AppError> {
     }
 }
 
+/// Comprueba que parezca un nombre de zona horaria IANA.
 pub fn validate_timezone(raw: &str) -> Result<String, AppError> {
     let valid = (1..=64).contains(&raw.len())
         && raw

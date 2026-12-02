@@ -75,6 +75,7 @@ use crate::modules::identity::http as identity;
         (name = "api-keys", description = "Claves de API por workspace")
     )
 )]
+/// Documento OpenAPI de la API, generado con `utoipa`.
 pub struct ApiDoc;
 
 /// Declara el esquema de seguridad `bearer`: JWT de sesión o API key `sbk_...`.
@@ -95,6 +96,7 @@ impl Modify for BearerAuth {
     }
 }
 
+/// Sirve el contrato OpenAPI en JSON.
 pub async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
     Json(ApiDoc::openapi())
 }

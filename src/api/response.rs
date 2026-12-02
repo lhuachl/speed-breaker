@@ -13,18 +13,26 @@ use crate::api::middleware::request_context::current_request_id;
 use crate::shared::errors::{AppError, ErrorCode};
 
 #[derive(Debug, Serialize)]
+/// Cuerpo de toda respuesta de error: `{"error": {...}}`.
 pub struct ErrorEnvelope {
+    /// Detalle del error.
     pub error: ErrorBody,
 }
 
 #[derive(Debug, Serialize)]
+/// Detalle de un error de la API.
 pub struct ErrorBody {
+    /// Código estable, por ejemplo `RESOURCE_NOT_FOUND`.
     pub code: &'static str,
+    /// Mensaje legible, sin detalles internos.
     pub message: String,
+    /// Datos adicionales; siempre un objeto JSON.
     pub details: Value,
+    /// Identificador de la petición, igual que la cabecera `x-request-id`.
     pub request_id: String,
 }
 
+/// Estado HTTP que corresponde a cada código de error.
 pub fn status_for(code: ErrorCode) -> StatusCode {
     match code {
         ErrorCode::ResourceNotFound => StatusCode::NOT_FOUND,

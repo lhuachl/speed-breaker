@@ -70,12 +70,9 @@ pub struct InvitationEmailRow {
 
 #[derive(Debug, Clone, FromRow)]
 pub struct SessionRow {
-    pub id: Uuid,
     pub user_id: Uuid,
     pub family_id: Uuid,
-    pub expires_at: DateTime<Utc>,
     pub rotated_at: Option<DateTime<Utc>>,
-    pub revoked_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -539,7 +536,7 @@ pub async fn rotate_session(
         "UPDATE sessions SET rotated_at = now()
          WHERE refresh_token_hash = $1
            AND rotated_at IS NULL AND revoked_at IS NULL AND expires_at > now()
-         RETURNING id, user_id, family_id, expires_at, rotated_at, revoked_at",
+         RETURNING user_id, family_id, rotated_at",
     )
     .bind(refresh_token_hash)
     .fetch_optional(exec)
@@ -551,7 +548,7 @@ pub async fn find_session_by_hash(
     refresh_token_hash: &str,
 ) -> sqlx::Result<Option<SessionRow>> {
     sqlx::query_as::<_, SessionRow>(
-        "SELECT id, user_id, family_id, expires_at, rotated_at, revoked_at
+        "SELECT user_id, family_id, rotated_at
          FROM sessions WHERE refresh_token_hash = $1",
     )
     .bind(refresh_token_hash)

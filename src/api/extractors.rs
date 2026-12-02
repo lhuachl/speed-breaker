@@ -77,13 +77,20 @@ where
 /// Quién hace la petición: un usuario con sesión o una API key de un workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor {
+    /// Usuario autenticado con un access token de sesión.
     User {
+        /// Usuario autenticado.
         user_id: Uuid,
+        /// Sesión del access token; se comprueba en cada petición.
         session_id: Uuid,
     },
+    /// API key de un workspace.
     ApiKey {
+        /// Identificador de la API key.
         key_id: Uuid,
+        /// Único workspace en el que la clave es válida.
         workspace_id: Uuid,
+        /// Rol con el que actúa la clave.
         role: Role,
     },
 }
@@ -142,7 +149,9 @@ impl FromRequestParts<AppState> for Actor {
 /// Usuario con sesión. Rechaza API keys: esas no gestionan cuentas ni invitaciones.
 #[derive(Debug, Clone, Copy)]
 pub struct CurrentUser {
+    /// Usuario autenticado.
     pub user_id: Uuid,
+    /// Sesión a la que pertenece el access token.
     pub session_id: Uuid,
 }
 
@@ -180,8 +189,11 @@ struct WorkspacePath {
 /// otro workspace recibe 403.
 #[derive(Debug, Clone, Copy)]
 pub struct WorkspaceCtx {
+    /// Workspace del path, ya autorizado.
     pub workspace_id: Uuid,
+    /// Quién hace la petición.
     pub actor: Actor,
+    /// Rol efectivo del actor en este workspace.
     pub role: Role,
 }
 

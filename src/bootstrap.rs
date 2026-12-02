@@ -18,8 +18,10 @@ use crate::infrastructure::telemetry;
 use crate::modules::identity::google::GoogleOauth;
 use crate::modules::identity::jobs as identity_jobs;
 
+/// Error de arranque de la aplicación.
 pub type BootError = Box<dyn Error + Send + Sync>;
 
+/// Configura los logs (JSON en producción, compactos en desarrollo) y las capas de Sentry.
 pub fn init_tracing(config: &Config) {
     let filter = EnvFilter::try_new(&config.log_filter).unwrap_or_else(|_| EnvFilter::new("info"));
     // La capa de Sentry no hace nada si no hay cliente (sin SENTRY_DSN).
@@ -34,6 +36,7 @@ pub fn init_tracing(config: &Config) {
     }
 }
 
+/// Arranca la aplicación: migraciones, worker de jobs y servidor HTTP hasta recibir SIGINT o SIGTERM.
 pub async fn run(config: Config) -> Result<(), BootError> {
     let pool = database::connect(&config.database_url, config.database_max_connections).await?;
     database::migrate(&pool).await?;

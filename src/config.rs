@@ -4,14 +4,23 @@ use std::env;
 use std::fmt;
 
 #[derive(Clone, PartialEq)]
+/// Configuración completa de la aplicación, leída de variables de entorno.
 pub struct Config {
+    /// Entorno: `development` o `production` (`APP_ENV`).
     pub app_env: String,
+    /// Dirección de escucha (`APP_HOST`).
     pub host: String,
+    /// Puerto de escucha (`APP_PORT`).
     pub port: u16,
+    /// Conexión a PostgreSQL (`DATABASE_URL`). Nunca aparece en `Debug`.
     pub database_url: String,
+    /// Tamaño máximo del pool (`DATABASE_MAX_CONNECTIONS`).
     pub database_max_connections: u32,
+    /// Filtro de logs de `tracing` (`LOG_FILTER`).
     pub log_filter: String,
+    /// Autenticación y tokens.
     pub auth: AuthConfig,
+    /// Límites de las rutas de autenticación.
     pub rate_limit: RateLimitConfig,
     /// SMTP de salida; `None` desactiva el correo (y la creación de invitaciones).
     pub mail: Option<MailConfig>,
@@ -24,16 +33,24 @@ pub struct Config {
 /// Secretos fuera de `Debug`: nunca deben aparecer en logs.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AuthConfig {
+    /// Secreto de firma de los access tokens (`JWT_SECRET`).
     pub jwt_secret: String,
+    /// Vida del access token, en segundos.
     pub access_ttl_seconds: i64,
+    /// Vida del refresh token, en segundos.
     pub refresh_ttl_seconds: i64,
+    /// Google OAuth; `None` si no está configurado (to-do).
     pub google: Option<GoogleConfig>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
+/// Cliente OAuth de Google (to-do: fuera de la primera versión).
 pub struct GoogleConfig {
+    /// Client id de Google.
     pub client_id: String,
+    /// Client secret de Google.
     pub client_secret: String,
+    /// URL de callback registrada en Google.
     pub redirect_uri: String,
 }
 
@@ -161,17 +178,26 @@ impl fmt::Debug for MailConfig {
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
+/// Error al leer la configuración.
 pub enum ConfigError {
     #[error("missing required environment variable {0}")]
+    /// Falta una variable obligatoria.
     Missing(&'static str),
     #[error("invalid value for {name}: {reason}")]
-    Invalid { name: &'static str, reason: String },
+    /// Una variable tiene un valor inválido.
+    Invalid {
+        /// Nombre de la variable.
+        name: &'static str,
+        /// Motivo del rechazo.
+        reason: String,
+    },
 }
 
 /// Longitud mínima del secreto de firma de los access tokens (HS256).
 pub const MIN_JWT_SECRET_LEN: usize = 32;
 
 impl Config {
+    /// Lee la configuración de las variables de entorno del proceso.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|key| env::var(key).ok())
     }
@@ -328,10 +354,12 @@ impl Config {
         })
     }
 
+    /// Dirección `host:puerto` en la que escucha el servidor.
     pub fn bind_address(&self) -> String {
         format!("{}:{}", self.host, self.port)
     }
 
+    /// `true` si `APP_ENV` es `production`.
     pub fn is_production(&self) -> bool {
         self.app_env == "production"
     }

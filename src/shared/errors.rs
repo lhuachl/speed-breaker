@@ -7,38 +7,62 @@ use serde_json::{Map, Value, json};
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error("the requested resource does not exist")]
+    /// El recurso no existe o el actor no puede verlo (404).
     NotFound,
 
     #[error("the HTTP method is not supported for this resource")]
+    /// Método HTTP no soportado en esta ruta (405).
     MethodNotAllowed,
 
     #[error("the request is invalid")]
-    Validation { details: Value },
+    /// Entrada inválida (422).
+    Validation {
+        /// Detalle por campo, por ejemplo `{"fields": {"email": "..."}}`.
+        details: Value,
+    },
 
     #[error("authentication is required")]
+    /// Falta autenticación o no es válida (401).
     Unauthenticated,
 
     #[error("the operation is not allowed")]
+    /// Autenticado, pero sin permiso para la operación (403).
     Forbidden,
 
     #[error("the resource is in a conflicting state")]
-    Conflict { message: String },
+    /// El recurso está en un estado incompatible con la operación (409).
+    Conflict {
+        /// Mensaje para el cliente.
+        message: String,
+    },
 
     #[error("the idempotency key was already used with a different request")]
+    /// La `Idempotency-Key` ya se usó con otra petición (422).
     IdempotencyKeyReused,
 
     #[error("the request took too long")]
+    /// La petición superó el tiempo máximo (408).
     Timeout,
 
     #[error("too many requests; retry later")]
-    RateLimited { retry_after_secs: u64 },
+    /// Demasiadas peticiones (429).
+    RateLimited {
+        /// Segundos hasta poder reintentar; también va en `Retry-After`.
+        retry_after_secs: u64,
+    },
 
     #[error("a required dependency is unavailable")]
-    Unavailable { dependency: &'static str },
+    /// Una dependencia no está disponible (503).
+    Unavailable {
+        /// Dependencia afectada, por ejemplo `database` o `mail`.
+        dependency: &'static str,
+    },
 
     #[error("internal error")]
+    /// Fallo interno (500). La causa se registra en logs y Sentry, nunca se envía al cliente.
     Internal {
         #[source]
+        /// Causa original.
         source: Box<dyn std::error::Error + Send + Sync>,
     },
 }
@@ -46,20 +70,32 @@ pub enum AppError {
 /// Código estable que el cliente puede usar para decidir qué hacer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
+    /// `RESOURCE_NOT_FOUND` (404).
     ResourceNotFound,
+    /// `METHOD_NOT_ALLOWED` (405).
     MethodNotAllowed,
+    /// `VALIDATION_FAILED` (422).
     ValidationFailed,
+    /// `UNAUTHENTICATED` (401).
     Unauthenticated,
+    /// `FORBIDDEN` (403).
     Forbidden,
+    /// `CONFLICT` (409).
     Conflict,
+    /// `IDEMPOTENCY_KEY_REUSED` (422).
     IdempotencyKeyReused,
+    /// `REQUEST_TIMEOUT` (408).
     RequestTimeout,
+    /// `RATE_LIMITED` (429).
     RateLimited,
+    /// `SERVICE_UNAVAILABLE` (503).
     ServiceUnavailable,
+    /// `INTERNAL_ERROR` (500).
     InternalError,
 }
 
 impl ErrorCode {
+    /// Código tal como aparece en la API.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ResourceNotFound => "RESOURCE_NOT_FOUND",
@@ -78,6 +114,7 @@ impl ErrorCode {
 }
 
 impl AppError {
+    /// Código estable de este error.
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::NotFound => ErrorCode::ResourceNotFound,
@@ -122,6 +159,7 @@ impl AppError {
         }
     }
 
+    /// Envuelve cualquier error como fallo interno.
     pub fn internal<E>(source: E) -> Self
     where
         E: std::error::Error + Send + Sync + 'static,
