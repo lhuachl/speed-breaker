@@ -15,6 +15,12 @@
 - Nunca se commitea directamente en `main`.
 - Versionado semántico. El tag de release dispara la publicación de la imagen en Docker Hub.
 
+## Integración continua (GitHub Actions)
+
+- **CI** (`.github/workflows/ci.yml`), en cada push y PR a `develop` o `main`: ejecuta `make test` contra PostgreSQL, sube el informe de pruebas como artefacto y lo muestra en el resumen del job. También comprueba que la imagen Docker se construye.
+- **Release** (`.github/workflows/release.yml`), al crear un tag `vX.Y.Z`: repite la verificación y, si pasa, publica la imagen `amd64` y `arm64` en Docker Hub con las etiquetas `X.Y.Z`, `X.Y` y `latest`.
+- Configuración del repositorio en GitHub: variable `DOCKERHUB_REPO`, secretos `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN`.
+
 ## Commits (Conventional Commits)
 
 ```

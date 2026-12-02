@@ -1,0 +1,96 @@
+# Verificación continua: formato, clippy, rustdoc y todas las pruebas contra
+# PostgreSQL, con el informe de pruebas como artefacto y en el resumen del job.
+name: CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  DATABASE_URL: postgres://speed:speed@localhost:5432/speed_breaker
+
+jobs:
+  verify:
+    name: Verificar y generar informe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: speed
+          POSTGRES_PASSWORD: speed
+          POSTGRES_DB: speed_breaker
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U speed -d speed_breaker"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain de Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Caché de cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Pruebas del generador de informes
+        run: python3 -m unittest discover -s scripts/tests -q
+
+      - name: Verificar y generar el informe de pruebas
+        run: ./scripts/test-report.sh
+
+      - name: Publicar el informe en el resumen del job
+        if: always()
+        run: |
+          if [ -f reports/tests/latest.md ]; then
+            cat reports/tests/latest.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No se generó informe: el paso anterior falló antes de terminar." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Subir el informe como artefacto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report-${{ github.run_number }}
+          path: |
+            reports/tests/latest.md
+            reports/tests/latest.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  docker:
+    name: Construir la imagen (sin publicar)
+    # En una release, la imagen ya se construye (y publica) en release.yml.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Construir la imagen de producción
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
