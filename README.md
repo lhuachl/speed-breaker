@@ -1,0 +1,71 @@
+# Speed-Breaker
+
+Life OS al estilo Notion, centrado en productividad y finanzas. Es un **monolito modular en Rust**: la API REST es el núcleo y las interfaces solo son clientes de esa API.
+
+- Todo recurso de negocio pertenece a un **workspace** (personal o compartido).
+- Finanzas con **ledger de doble entrada** y soporte multi-divisa, incluidas divisas propias.
+- Contrato **OpenAPI** generado desde el código y documentación interactiva con **Scalar**.
+
+## Estado
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 0 | Andamiaje, ADRs | hecho |
+| 1 | Foundation: errores, request_id, salud, OpenAPI | hecho |
+| 2 | Identity & tenancy: cuentas, sesiones, roles, invitaciones, API keys | hecho, con pendientes abajo |
+| 3 | Finance: ledger, cuentas, transferencias, cashflow | pendiente |
+| 4 | Productividad: proyectos, tiempo, páginas tipo Notion | pendiente |
+| 5–7 | Inversiones, metas, analytics, intelligence, UI | pendiente |
+
+**To-do conocidos**
+
+- **Google OAuth:** el flujo OIDC existe en el código, pero nunca se probó contra Google y no forma parte de la primera versión. Sin `GOOGLE_CLIENT_ID` sus rutas responden 503.
+- Pendientes de Fase 2 en curso: paginación por cursor, rate limiting, cola de jobs con purga, envío de invitaciones por correo.
+
+## Stack
+
+Rust 2024 · axum 0.8 · sqlx 0.9 · PostgreSQL 17 · utoipa + Scalar · argon2 · JWT HS256 · Docker.
+
+## Arranque local
+
+Requisitos: Rust estable, Docker.
+
+```bash
+cp .env.example .env          # ajusta JWT_SECRET (mínimo 32 caracteres)
+docker compose up -d db       # PostgreSQL 17 en localhost:5432
+cargo run                     # aplica migraciones y escucha en APP_HOST:APP_PORT
+```
+
+- Salud: `GET /health` (proceso vivo) y `GET /ready` (base de datos disponible).
+- Contrato: `GET /api/v1/openapi.json`.
+- Documentación interactiva: `GET /docs` (Scalar).
+
+## Pruebas
+
+```bash
+docker compose up -d db
+DATABASE_URL=postgres://speed:speed@localhost:5432/speed_breaker cargo test
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+```
+
+Las pruebas de integración usan `#[sqlx::test]`: cada test recibe su propia base de datos con las migraciones aplicadas.
+
+## Estructura
+
+```
+src/
+  api/              capa HTTP común: router, extractores, errores, OpenAPI
+  modules/<modulo>/ un módulo por dominio (domain, application, repository, http)
+  infrastructure/   base de datos y, más adelante, jobs y correo
+  shared/           errores, dinero, paginación, ids
+migrations/         migraciones SQL versionadas
+tests/              pruebas de integración
+docs/adr/           decisiones de arquitectura
+```
+
+Reglas de arquitectura: un módulo no lee tablas ajenas, los handlers no contienen lógica de negocio y todo `workspace_id` sale del extractor `WorkspaceCtx`. El detalle está en [docs/adr](docs/adr/README.md).
+
+## Contribuir
+
+Gitflow y Conventional Commits: ver [CONTRIBUTING.md](CONTRIBUTING.md).
