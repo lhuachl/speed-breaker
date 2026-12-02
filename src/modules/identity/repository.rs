@@ -5,6 +5,8 @@ use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgExecutor, PgPool};
 use uuid::Uuid;
 
+use crate::shared::pagination::PageRequest;
+
 #[derive(Debug, Clone, FromRow)]
 pub struct UserRow {
     pub id: Uuid,
@@ -238,18 +240,25 @@ pub async fn find_workspace(
     .await
 }
 
+/// Workspaces de un usuario, paginados por `(created_at, id)` del workspace.
 pub async fn list_user_workspaces(
     exec: impl PgExecutor<'_>,
     user_id: Uuid,
+    page: &PageRequest,
 ) -> sqlx::Result<Vec<WorkspaceWithRoleRow>> {
     sqlx::query_as::<_, WorkspaceWithRoleRow>(
         "SELECT w.id, w.name, w.kind, m.role, w.created_at
          FROM workspace_members m
          JOIN workspaces w ON w.id = m.workspace_id
          WHERE m.user_id = $1
-         ORDER BY w.kind DESC, w.created_at, w.id",
+           AND ($2::timestamptz IS NULL OR (w.created_at, w.id) > ($2, $3::uuid))
+         ORDER BY w.created_at, w.id
+         LIMIT $4",
     )
     .bind(user_id)
+    .bind(page.after_created_at())
+    .bind(page.after_id())
+    .bind(page.fetch_limit())
     .fetch_all(exec)
     .await
 }
@@ -286,18 +295,25 @@ pub async fn update_workspace_name(
 
 // --------------------------------------------------------------- miembros
 
+/// Miembros de un workspace, paginados por `(created_at, user_id)` de la membresía.
 pub async fn list_members(
     exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
+    page: &PageRequest,
 ) -> sqlx::Result<Vec<MemberRow>> {
     sqlx::query_as::<_, MemberRow>(
         "SELECT m.user_id, u.email, u.display_name, m.role, m.created_at AS joined_at
          FROM workspace_members m
          JOIN users u ON u.id = m.user_id
          WHERE m.workspace_id = $1
-         ORDER BY m.created_at, m.user_id",
+           AND ($2::timestamptz IS NULL OR (m.created_at, m.user_id) > ($2, $3::uuid))
+         ORDER BY m.created_at, m.user_id
+         LIMIT $4",
     )
     .bind(workspace_id)
+    .bind(page.after_created_at())
+    .bind(page.after_id())
+    .bind(page.fetch_limit())
     .fetch_all(exec)
     .await
 }
@@ -360,17 +376,41 @@ pub async fn insert_invitation(
     .map(|_| ())
 }
 
+/// Invitaciones de un workspace, paginadas por `(created_at, id)`.
 pub async fn list_invitations(
     exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
+    page: &PageRequest,
 ) -> sqlx::Result<Vec<InvitationRow>> {
     sqlx::query_as::<_, InvitationRow>(
         "SELECT id, workspace_id, email, role, expires_at, accepted_at, revoked_at, created_at
-         FROM workspace_invitations WHERE workspace_id = $1
-         ORDER BY created_at, id",
+         FROM workspace_invitations
+         WHERE workspace_id = $1
+           AND ($2::timestamptz IS NULL OR (created_at, id) > ($2, $3::uuid))
+         ORDER BY created_at, id
+         LIMIT $4",
     )
     .bind(workspace_id)
+    .bind(page.after_created_at())
+    .bind(page.after_id())
+    .bind(page.fetch_limit())
     .fetch_all(exec)
+    .await
+}
+
+/// Una invitación concreta de un workspace.
+pub async fn find_invitation(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    id: Uuid,
+) -> sqlx::Result<Option<InvitationRow>> {
+    sqlx::query_as::<_, InvitationRow>(
+        "SELECT id, workspace_id, email, role, expires_at, accepted_at, revoked_at, created_at
+         FROM workspace_invitations WHERE id = $1 AND workspace_id = $2",
+    )
+    .bind(id)
+    .bind(workspace_id)
+    .fetch_optional(exec)
     .await
 }
 
@@ -552,16 +592,24 @@ pub async fn find_api_key_by_prefix(
     .await
 }
 
+/// API keys de un workspace, paginadas por `(created_at, id)`.
 pub async fn list_api_keys(
     exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
+    page: &PageRequest,
 ) -> sqlx::Result<Vec<ApiKeyRow>> {
     sqlx::query_as::<_, ApiKeyRow>(
         "SELECT id, workspace_id, name, role, lookup_prefix, secret_hash, created_at, last_used_at, revoked_at
-         FROM api_keys WHERE workspace_id = $1
-         ORDER BY created_at, id",
+         FROM api_keys
+         WHERE workspace_id = $1
+           AND ($2::timestamptz IS NULL OR (created_at, id) > ($2, $3::uuid))
+         ORDER BY created_at, id
+         LIMIT $4",
     )
     .bind(workspace_id)
+    .bind(page.after_created_at())
+    .bind(page.after_id())
+    .bind(page.fetch_limit())
     .fetch_all(exec)
     .await
 }

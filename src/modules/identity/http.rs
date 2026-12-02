@@ -12,7 +12,7 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::api::extractors::{ApiJson, ApiPath, CurrentUser, WorkspaceCtx};
+use crate::api::extractors::{ApiJson, ApiPath, ApiQuery, CurrentUser, WorkspaceCtx};
 use crate::api::state::AppState;
 use crate::modules::identity::application::{
     self as identity, ApiKeyView, AuthOutcome, CreatedApiKey, CreatedInvitation, InvitationView,
@@ -20,6 +20,7 @@ use crate::modules::identity::application::{
 };
 use crate::modules::identity::domain::Role;
 use crate::shared::errors::AppError;
+use crate::shared::pagination::{Page, PageQuery};
 
 // ------------------------------------------------------------- peticiones
 
@@ -264,14 +265,17 @@ pub async fn update_me(
 #[utoipa::path(
     get, path = "/api/v1/workspaces", tag = "workspaces",
     security(("bearer" = [])),
-    responses((status = 200, body = Vec<WorkspaceView>), (status = 401))
+    params(PageQuery),
+    responses((status = 200, body = Page<WorkspaceView>), (status = 401), (status = 422))
 )]
 pub async fn list_workspaces(
     State(state): State<AppState>,
     user: CurrentUser,
-) -> Result<Json<Vec<WorkspaceView>>, AppError> {
+    ApiQuery(query): ApiQuery<PageQuery>,
+) -> Result<Json<Page<WorkspaceView>>, AppError> {
+    let page = query.parse()?;
     Ok(Json(
-        identity::list_workspaces(&state.db, user.user_id).await?,
+        identity::list_workspaces(&state.db, user.user_id, &page).await?,
     ))
 }
 
@@ -332,15 +336,17 @@ pub async fn rename_workspace(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{workspace_id}/members", tag = "workspaces",
     security(("bearer" = [])),
-    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
-    responses((status = 200, body = Vec<MemberView>), (status = 401), (status = 404))
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier"), PageQuery),
+    responses((status = 200, body = Page<MemberView>), (status = 401), (status = 404), (status = 422))
 )]
 pub async fn list_members(
     State(state): State<AppState>,
     ctx: WorkspaceCtx,
-) -> Result<Json<Vec<MemberView>>, AppError> {
+    ApiQuery(query): ApiQuery<PageQuery>,
+) -> Result<Json<Page<MemberView>>, AppError> {
+    let page = query.parse()?;
     Ok(Json(
-        identity::list_members(&state.db, ctx.workspace_id).await?,
+        identity::list_members(&state.db, ctx.workspace_id, &page).await?,
     ))
 }
 
@@ -426,16 +432,18 @@ pub async fn create_invitation(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{workspace_id}/invitations", tag = "workspaces",
     security(("bearer" = [])),
-    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
-    responses((status = 200, body = Vec<InvitationView>), (status = 401), (status = 403))
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier"), PageQuery),
+    responses((status = 200, body = Page<InvitationView>), (status = 401), (status = 403), (status = 422))
 )]
 pub async fn list_invitations(
     State(state): State<AppState>,
     ctx: WorkspaceCtx,
-) -> Result<Json<Vec<InvitationView>>, AppError> {
+    ApiQuery(query): ApiQuery<PageQuery>,
+) -> Result<Json<Page<InvitationView>>, AppError> {
     ctx.require(Role::Admin)?;
+    let page = query.parse()?;
     Ok(Json(
-        identity::list_invitations(&state.db, ctx.workspace_id).await?,
+        identity::list_invitations(&state.db, ctx.workspace_id, &page).await?,
     ))
 }
 
@@ -488,16 +496,18 @@ pub async fn accept_invitation(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{workspace_id}/api-keys", tag = "api-keys",
     security(("bearer" = [])),
-    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
-    responses((status = 200, body = Vec<ApiKeyView>), (status = 401), (status = 403))
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier"), PageQuery),
+    responses((status = 200, body = Page<ApiKeyView>), (status = 401), (status = 403), (status = 422))
 )]
 pub async fn list_api_keys(
     State(state): State<AppState>,
     ctx: WorkspaceCtx,
-) -> Result<Json<Vec<ApiKeyView>>, AppError> {
+    ApiQuery(query): ApiQuery<PageQuery>,
+) -> Result<Json<Page<ApiKeyView>>, AppError> {
     ctx.require(Role::Admin)?;
+    let page = query.parse()?;
     Ok(Json(
-        identity::list_api_keys(&state.db, ctx.workspace_id).await?,
+        identity::list_api_keys(&state.db, ctx.workspace_id, &page).await?,
     ))
 }
 
