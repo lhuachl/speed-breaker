@@ -1,0 +1,56 @@
+# Contribuir a Speed-Breaker
+
+## Ramas (gitflow)
+
+| Rama | Sale de | Se fusiona en | Uso |
+|---|---|---|---|
+| `main` | — | — | Solo releases. Cada merge lleva un tag `vX.Y.Z`. |
+| `develop` | `main` | `main` (vía release) | Integración. Siempre en verde. |
+| `feature/<tema>` | `develop` | `develop` | Una funcionalidad o fase. |
+| `fix/<tema>` | `develop` | `develop` | Corrección que no es urgente. |
+| `release/X.Y.Z` | `develop` | `main` y `develop` | Estabilizar una versión: solo fixes y versionado. |
+| `hotfix/X.Y.Z` | `main` | `main` y `develop` | Corrección urgente en producción. |
+
+- Los merges a `develop` y `main` se hacen con `--no-ff`, para conservar la rama en el historial.
+- Nunca se commitea directamente en `main`.
+- Versionado semántico. El tag de release dispara la publicación de la imagen en Docker Hub.
+
+## Commits (Conventional Commits)
+
+```
+<tipo>(<scope>): <resumen en imperativo>
+
+<cuerpo opcional: qué y por qué>
+```
+
+- **Tipos:** `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`, `ci`, `build`.
+- **Scope:** el módulo o la capa afectada: `identity`, `finance`, `api`, `shared`, `infra`, `deploy`, `adr`…
+- Un cambio con incompatibilidades lleva `!` (`feat(api)!: ...`) y un pie `BREAKING CHANGE:`.
+
+Ejemplos:
+
+```
+feat(identity): paginate workspace member lists with cursors
+fix(api): return the error envelope for 405 responses
+docs(adr): record single-server deployment on OCI
+```
+
+## Definición de hecho
+
+Una rama se fusiona en `develop` solo si:
+
+1. `cargo fmt --check` pasa.
+2. `cargo clippy --all-targets -- -D warnings` pasa.
+3. `cargo test` pasa con PostgreSQL (incluye las pruebas de integración).
+4. Los endpoints nuevos tienen anotación `utoipa::path` y aparecen en `/api/v1/openapi.json`.
+5. Los elementos públicos nuevos tienen documentación rustdoc (`cargo doc`).
+6. Las decisiones de arquitectura nuevas tienen un ADR en `docs/adr/`.
+7. Se ejecutó `graphify update .` para mantener el grafo de código al día.
+
+## Reglas de código
+
+- Los handlers HTTP solo interpretan la petición, llaman a un caso de uso y devuelven la respuesta.
+- Todo recurso de negocio cuelga de un workspace. El `workspace_id` sale siempre de `WorkspaceCtx`.
+- Los módulos no leen tablas de otros módulos. Colaboran a través de la capa `application` del otro módulo.
+- Ningún secreto en claro en la base de datos, en los logs ni en el repositorio.
+- Los errores siempre usan el esquema `{"error": {code, message, details, request_id}}`.
