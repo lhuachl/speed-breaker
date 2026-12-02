@@ -30,6 +30,9 @@ pub enum AppError {
     #[error("the request took too long")]
     Timeout,
 
+    #[error("too many requests; retry later")]
+    RateLimited { retry_after_secs: u64 },
+
     #[error("a required dependency is unavailable")]
     Unavailable { dependency: &'static str },
 
@@ -51,6 +54,7 @@ pub enum ErrorCode {
     Conflict,
     IdempotencyKeyReused,
     RequestTimeout,
+    RateLimited,
     ServiceUnavailable,
     InternalError,
 }
@@ -66,6 +70,7 @@ impl ErrorCode {
             Self::Conflict => "CONFLICT",
             Self::IdempotencyKeyReused => "IDEMPOTENCY_KEY_REUSED",
             Self::RequestTimeout => "REQUEST_TIMEOUT",
+            Self::RateLimited => "RATE_LIMITED",
             Self::ServiceUnavailable => "SERVICE_UNAVAILABLE",
             Self::InternalError => "INTERNAL_ERROR",
         }
@@ -83,6 +88,7 @@ impl AppError {
             Self::Conflict { .. } => ErrorCode::Conflict,
             Self::IdempotencyKeyReused => ErrorCode::IdempotencyKeyReused,
             Self::Timeout => ErrorCode::RequestTimeout,
+            Self::RateLimited { .. } => ErrorCode::RateLimited,
             Self::Unavailable { .. } => ErrorCode::ServiceUnavailable,
             Self::Internal { .. } => ErrorCode::InternalError,
         }
@@ -102,6 +108,9 @@ impl AppError {
         match self {
             Self::Validation { details } => details.clone(),
             Self::Unavailable { dependency } => json!({ "dependency": dependency }),
+            Self::RateLimited { retry_after_secs } => {
+                json!({ "retry_after_seconds": retry_after_secs })
+            }
             _ => Value::Object(Map::new()),
         }
     }

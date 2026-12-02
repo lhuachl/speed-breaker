@@ -12,6 +12,7 @@ pub struct Config {
     pub database_max_connections: u32,
     pub log_filter: String,
     pub auth: AuthConfig,
+    pub rate_limit: RateLimitConfig,
 }
 
 /// Secretos fuera de `Debug`: nunca deben aparecer en logs.
@@ -40,6 +41,7 @@ impl fmt::Debug for Config {
             .field("database_max_connections", &self.database_max_connections)
             .field("log_filter", &self.log_filter)
             .field("auth", &self.auth)
+            .field("rate_limit", &self.rate_limit)
             .finish()
     }
 }
@@ -62,6 +64,28 @@ impl fmt::Debug for GoogleConfig {
             .field("client_secret", &"<redacted>")
             .field("redirect_uri", &self.redirect_uri)
             .finish()
+    }
+}
+
+/// Límites de las rutas de autenticación (ver `api::rate_limit`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RateLimitConfig {
+    /// Peticiones por minuto y por IP a registro, login, refresh y aceptar invitación.
+    pub auth_per_minute: u32,
+    /// Intentos de login por email cada 15 minutos.
+    pub login_attempts_per_email: u32,
+    /// Tomar la IP del cliente de `X-Forwarded-For`. Solo debe activarse detrás
+    /// de un proxy de confianza que sobrescriba esa cabecera (Caddy en producción).
+    pub trust_forwarded_for: bool,
+}
+
+impl Default for RateLimitConfig {
+    fn default() -> Self {
+        Self {
+            auth_per_minute: 20,
+            login_attempts_per_email: 10,
+            trust_forwarded_for: false,
+        }
     }
 }
 
@@ -142,6 +166,21 @@ impl Config {
             }),
         };
 
+        let rate_limit = RateLimitConfig {
+            auth_per_minute: parse_positive(
+                &get("RATE_LIMIT_AUTH_PER_MINUTE", "20"),
+                "RATE_LIMIT_AUTH_PER_MINUTE",
+            )?,
+            login_attempts_per_email: parse_positive(
+                &get("RATE_LIMIT_LOGIN_PER_EMAIL", "10"),
+                "RATE_LIMIT_LOGIN_PER_EMAIL",
+            )?,
+            trust_forwarded_for: parse_bool(
+                &get("TRUST_FORWARDED_FOR", "false"),
+                "TRUST_FORWARDED_FOR",
+            )?,
+        };
+
         Ok(Self {
             app_env: get("APP_ENV", "development"),
             host: get("APP_HOST", "127.0.0.1"),
@@ -155,6 +194,7 @@ impl Config {
                 refresh_ttl_seconds,
                 google,
             },
+            rate_limit,
         })
     }
 
@@ -164,6 +204,27 @@ impl Config {
 
     pub fn is_production(&self) -> bool {
         self.app_env == "production"
+    }
+}
+
+fn parse_positive(raw: &str, name: &'static str) -> Result<u32, ConfigError> {
+    raw.parse::<u32>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| ConfigError::Invalid {
+            name,
+            reason: "must be a positive integer".to_owned(),
+        })
+}
+
+fn parse_bool(raw: &str, name: &'static str) -> Result<bool, ConfigError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" => Ok(true),
+        "false" | "0" | "no" => Ok(false),
+        _ => Err(ConfigError::Invalid {
+            name,
+            reason: "must be true or false".to_owned(),
+        }),
     }
 }
 
@@ -205,6 +266,31 @@ mod tests {
         assert_eq!(config.auth.access_ttl_seconds, 900);
         assert!(config.auth.google.is_none());
         assert!(!config.is_production());
+    }
+
+    #[test]
+    fn rate_limits_have_safe_defaults_and_can_be_overridden() {
+        let defaults = Config::from_lookup(lookup(&base())).unwrap();
+        assert_eq!(defaults.rate_limit, RateLimitConfig::default());
+        assert!(!defaults.rate_limit.trust_forwarded_for);
+
+        let mut pairs = base();
+        pairs.push(("RATE_LIMIT_AUTH_PER_MINUTE", "5"));
+        pairs.push(("TRUST_FORWARDED_FOR", "true"));
+        let custom = Config::from_lookup(lookup(&pairs)).unwrap();
+        assert_eq!(custom.rate_limit.auth_per_minute, 5);
+        assert!(custom.rate_limit.trust_forwarded_for);
+    }
+
+    #[test]
+    fn rejects_a_zero_rate_limit_and_a_non_boolean_trust_flag() {
+        let mut zero = base();
+        zero.push(("RATE_LIMIT_LOGIN_PER_EMAIL", "0"));
+        assert!(Config::from_lookup(lookup(&zero)).is_err());
+
+        let mut flag = base();
+        flag.push(("TRUST_FORWARDED_FOR", "maybe"));
+        assert!(Config::from_lookup(lookup(&flag)).is_err());
     }
 
     #[test]

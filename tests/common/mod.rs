@@ -2,36 +2,41 @@
 //! el router real y atajos para registrar usuarios y preparar workspaces.
 #![allow(dead_code)]
 
-use std::sync::Arc;
-
 use axum::{
     Router,
     body::Body,
-    http::{Method, Request, StatusCode, header::AUTHORIZATION},
+    http::{HeaderMap, Method, Request, StatusCode, header::AUTHORIZATION},
     response::Response,
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use speed_breaker::{
     api::{routes::build_router, state::AppState},
-    config::AuthConfig,
+    config::{AuthConfig, RateLimitConfig},
 };
 use sqlx::PgPool;
 use tower::ServiceExt;
 
 pub const PASSWORD: &str = "correct horse battery staple";
 
-pub fn app(db: PgPool) -> Router {
-    build_router(AppState {
-        db,
-        auth: Arc::new(AuthConfig {
-            jwt_secret: "0123456789abcdef0123456789abcdef".to_owned(),
-            access_ttl_seconds: 900,
-            refresh_ttl_seconds: 1_209_600,
-            google: None,
-        }),
+pub fn test_auth() -> AuthConfig {
+    AuthConfig {
+        jwt_secret: "0123456789abcdef0123456789abcdef".to_owned(),
+        access_ttl_seconds: 900,
+        refresh_ttl_seconds: 1_209_600,
         google: None,
-    })
+    }
+}
+
+/// Router real con los límites por defecto. Cada llamada crea un estado nuevo,
+/// así que los contadores de rate limiting no se comparten entre clientes.
+pub fn app(db: PgPool) -> Router {
+    app_with_limits(db, RateLimitConfig::default())
+}
+
+/// Router real con límites propios, para probar el rate limiting.
+pub fn app_with_limits(db: PgPool, limits: RateLimitConfig) -> Router {
+    build_router(AppState::new(db, test_auth(), &limits))
 }
 
 pub struct Client {
@@ -44,6 +49,14 @@ impl Client {
         Self {
             app: app(db.clone()),
             bearer: None,
+        }
+    }
+
+    /// Cliente sobre un router ya construido: varias peticiones comparten estado.
+    pub fn from_app(app: Router, token: Option<&str>) -> Self {
+        Self {
+            app,
+            bearer: token.map(str::to_owned),
         }
     }
 
@@ -60,7 +73,22 @@ impl Client {
         uri: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
+        let (status, _, value) = self.send_full(method, uri, body, &[]).await;
+        (status, value)
+    }
+
+    /// Petición con cabeceras extra; devuelve también las cabeceras de la respuesta.
+    pub async fn send_full(
+        &self,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+        headers: &[(&str, &str)],
+    ) -> (StatusCode, HeaderMap, Value) {
         let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
         if let Some(token) = &self.bearer {
             builder = builder.header(AUTHORIZATION, format!("Bearer {token}"));
         }
@@ -74,6 +102,7 @@ impl Client {
 
         let response: Response = self.app.clone().oneshot(request).await.expect("service");
         let status = response.status();
+        let response_headers = response.headers().clone();
         let bytes = response
             .into_body()
             .collect()
@@ -85,7 +114,7 @@ impl Client {
         } else {
             serde_json::from_slice(&bytes).unwrap_or(Value::Null)
         };
-        (status, value)
+        (status, response_headers, value)
     }
 
     pub async fn get(&self, uri: &str) -> (StatusCode, Value) {

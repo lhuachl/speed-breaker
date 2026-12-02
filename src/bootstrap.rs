@@ -1,6 +1,7 @@
 //! Arranque de la aplicación: logging, base de datos, migraciones y servidor HTTP.
 
 use std::error::Error;
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use tokio::net::TcpListener;
@@ -37,19 +38,19 @@ pub async fn run(config: Config) -> Result<(), BootError> {
         }
     };
 
-    let state = AppState {
-        db: pool,
-        auth: Arc::new(config.auth.clone()),
-        google,
-    };
+    let state = AppState::new(pool, config.auth.clone(), &config.rate_limit).with_google(google);
     let app = build_router(state);
 
     let listener = TcpListener::bind(config.bind_address()).await?;
     tracing::info!(address = %config.bind_address(), "speed-breaker listening");
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    // La dirección del peer alimenta el rate limiting por IP.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
 
     tracing::info!("speed-breaker stopped");
     Ok(())

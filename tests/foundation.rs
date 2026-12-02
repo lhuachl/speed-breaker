@@ -2,7 +2,7 @@
 //! salud, OpenAPI y captura de pánicos. No requiere PostgreSQL real: la base
 //! apunta a un puerto cerrado para comprobar el camino de error.
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use axum::{
     Router,
@@ -14,7 +14,7 @@ use axum::{
 use http_body_util::BodyExt;
 use serde_json::Value;
 use speed_breaker::api::{routes::apply_common_layers, routes::build_router, state::AppState};
-use speed_breaker::config::AuthConfig;
+use speed_breaker::config::{AuthConfig, RateLimitConfig};
 use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
@@ -23,11 +23,7 @@ fn unreachable_state() -> AppState {
         .acquire_timeout(Duration::from_millis(300))
         .connect_lazy("postgres://speed:speed@127.0.0.1:1/none")
         .expect("lazy pool");
-    AppState {
-        db,
-        auth: Arc::new(test_auth()),
-        google: None,
-    }
+    AppState::new(db, test_auth(), &RateLimitConfig::default())
 }
 
 fn test_auth() -> AuthConfig {
