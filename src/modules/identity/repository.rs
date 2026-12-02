@@ -2,7 +2,7 @@
 //! que pertenece a un workspace filtra por `workspace_id` en el propio SQL.
 
 use chrono::{DateTime, Utc};
-use sqlx::{FromRow, PgExecutor, PgPool};
+use sqlx::{FromRow, PgExecutor};
 use uuid::Uuid;
 
 use crate::shared::pagination::PageRequest;
@@ -668,10 +668,29 @@ pub async fn take_oauth_state(
     .await
 }
 
-/// Limpieza de estados OAuth vencidos. Pensado para un job periódico.
-pub async fn purge_expired_oauth_states(pool: &PgPool) -> sqlx::Result<u64> {
-    sqlx::query("DELETE FROM oauth_states WHERE expires_at <= now()")
-        .execute(pool)
+/// Borra los estados OAuth vencidos en `now`. Recibe el instante para que las
+/// pruebas controlen el tiempo.
+pub async fn purge_expired_oauth_states(
+    exec: impl PgExecutor<'_>,
+    now: DateTime<Utc>,
+) -> sqlx::Result<u64> {
+    sqlx::query("DELETE FROM oauth_states WHERE expires_at <= $1")
+        .bind(now)
+        .execute(exec)
+        .await
+        .map(|r| r.rows_affected())
+}
+
+/// Borra las sesiones cuyo refresh token venció antes de `expired_before`.
+/// Una sesión vencida ya no sirve para rotar, así que tampoco hace falta para
+/// detectar reuso.
+pub async fn purge_expired_sessions(
+    exec: impl PgExecutor<'_>,
+    expired_before: DateTime<Utc>,
+) -> sqlx::Result<u64> {
+    sqlx::query("DELETE FROM sessions WHERE expires_at < $1")
+        .bind(expired_before)
+        .execute(exec)
         .await
         .map(|r| r.rows_affected())
 }

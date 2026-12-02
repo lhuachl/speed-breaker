@@ -25,6 +25,8 @@ use crate::shared::ids::new_id;
 use crate::shared::pagination::{Cursor, Page, PageRequest, split_page};
 
 const INVITATION_TTL_DAYS: i64 = 7;
+/// Días que se conservan las sesiones vencidas antes de borrarlas.
+pub const EXPIRED_SESSION_RETENTION_DAYS: i64 = 1;
 const DISPLAY_NAME_MAX: usize = 80;
 
 // ------------------------------------------------------------------ vistas
@@ -786,4 +788,29 @@ pub async fn revoke_api_key(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result
         0 => Err(AppError::NotFound),
         _ => Ok(()),
     }
+}
+
+// ------------------------------------------------------------------- purga
+
+/// Filas borradas por una pasada de purga.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PurgeReport {
+    /// Estados OAuth vencidos.
+    pub oauth_states: u64,
+    /// Sesiones con el refresh token vencido hace más de
+    /// [`EXPIRED_SESSION_RETENTION_DAYS`] días.
+    pub sessions: u64,
+}
+
+/// Borra datos de autenticación que ya no sirven. `now` es explícito para que
+/// las pruebas controlen el tiempo.
+pub async fn purge_expired(db: &PgPool, now: DateTime<Utc>) -> Result<PurgeReport, AppError> {
+    let oauth_states = repo::purge_expired_oauth_states(db, now).await?;
+    let sessions =
+        repo::purge_expired_sessions(db, now - Duration::days(EXPIRED_SESSION_RETENTION_DAYS))
+            .await?;
+    Ok(PurgeReport {
+        oauth_states,
+        sessions,
+    })
 }
