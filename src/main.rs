@@ -1,6 +1,15 @@
+use std::time::Duration;
+
 use speed_breaker::{bootstrap, config::Config, infrastructure::telemetry};
 
 fn main() -> Result<(), bootstrap::BootError> {
+    // `speed-breaker healthcheck`: lo usa el HEALTHCHECK de la imagen Docker.
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        let port = std::env::var("APP_PORT").unwrap_or_else(|_| "8080".to_owned());
+        let healthy = bootstrap::probe_health(&format!("127.0.0.1:{port}"), Duration::from_secs(2));
+        std::process::exit(if healthy { 0 } else { 1 });
+    }
+
     let _ = dotenvy::dotenv();
     let config = Config::from_env()?;
 
