@@ -165,3 +165,37 @@ async fn wrong_method_uses_the_common_error_envelope() {
     assert_eq!(body["error"]["code"], "METHOD_NOT_ALLOWED");
     assert_eq!(body["error"]["request_id"], header_id);
 }
+
+#[tokio::test]
+async fn the_docker_health_probe_reports_a_running_server_as_healthy() {
+    use speed_breaker::bootstrap::probe_health;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    tokio::spawn(axum::serve(listener, build_router(unreachable_state())).into_future());
+
+    let probe_addr = addr.clone();
+    let healthy =
+        tokio::task::spawn_blocking(move || probe_health(&probe_addr, Duration::from_secs(2)))
+            .await
+            .unwrap();
+    assert!(healthy, "a running server must be healthy");
+}
+
+#[tokio::test]
+async fn the_docker_health_probe_fails_when_nothing_listens() {
+    use speed_breaker::bootstrap::probe_health;
+
+    // Reserva un puerto y lo libera: nadie escucha ahí.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let healthy = tokio::task::spawn_blocking(move || {
+        probe_health(&format!("127.0.0.1:{port}"), Duration::from_millis(300))
+    })
+    .await
+    .unwrap();
+    assert!(!healthy);
+}

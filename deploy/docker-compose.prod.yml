@@ -1,0 +1,68 @@
+# Producción en un solo servidor (ADR 0007). Ansible copia este archivo, el
+# Caddyfile y el .env (con permisos 600) a /opt/speed-breaker y ejecuta:
+#   docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d
+#
+# Variables obligatorias en .env: DOCKERHUB_REPO, APP_VERSION, DOMAIN,
+# POSTGRES_PASSWORD, JWT_SECRET, MAIL_FROM, SMTP_* (ver env.prod.example).
+
+name: speed-breaker
+
+services:
+  app:
+    image: ${DOCKERHUB_REPO:?set DOCKERHUB_REPO}:${APP_VERSION:?set APP_VERSION}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_ENV: production
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8080"
+      DATABASE_URL: postgres://speed:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/speed_breaker
+      # Caddy es el único que habla con la app y sobrescribe X-Forwarded-For.
+      TRUST_FORWARDED_FOR: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: speed
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: speed_breaker
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U speed -d speed_breaker"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Sin puertos publicados: solo la app llega a la base de datos.
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

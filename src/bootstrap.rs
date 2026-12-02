@@ -116,3 +116,33 @@ async fn shutdown_signal() {
         _ = terminate => {},
     }
 }
+
+/// Sonda de salud para el `HEALTHCHECK` de Docker: hace `GET /health` contra
+/// `addr` con la biblioteca estándar (la imagen no lleva curl) y devuelve `true`
+/// solo si la respuesta es 200.
+pub fn probe_health(addr: &str, timeout: std::time::Duration) -> bool {
+    use std::io::{Read, Write};
+    use std::net::{TcpStream, ToSocketAddrs};
+
+    let Some(target) = addr
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut addrs| addrs.next())
+    else {
+        return false;
+    };
+    let Ok(mut stream) = TcpStream::connect_timeout(&target, timeout) else {
+        return false;
+    };
+    if stream.set_read_timeout(Some(timeout)).is_err()
+        || stream.set_write_timeout(Some(timeout)).is_err()
+    {
+        return false;
+    }
+    let request = "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    if stream.write_all(request.as_bytes()).is_err() {
+        return false;
+    }
+    let mut status_line = [0u8; 12];
+    stream.read_exact(&mut status_line).is_ok() && status_line.ends_with(b" 200")
+}

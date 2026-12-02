@@ -1,0 +1,25 @@
+# Proxy inverso con TLS automático (Let's Encrypt) para Speed-Breaker.
+# DOMAIN llega por variable de entorno desde docker-compose.prod.yml.
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Caddy sustituye X-Forwarded-For con la IP real del cliente; la app confía
+	# en esa cabecera solo porque TRUST_FORWARDED_FOR=true en producción.
+	reverse_proxy app:8080 {
+		health_uri /health
+		health_interval 15s
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
