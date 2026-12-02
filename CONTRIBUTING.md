@@ -39,13 +39,11 @@ docs(adr): record single-server deployment on OCI
 
 Una rama se fusiona en `develop` solo si:
 
-1. `cargo fmt --check` pasa.
-2. `cargo clippy --all-targets -- -D warnings` pasa.
-3. `cargo test` pasa con PostgreSQL (incluye las pruebas de integración).
-4. Los endpoints nuevos tienen anotación `utoipa::path` y aparecen en `/api/v1/openapi.json`.
-5. Los elementos públicos nuevos tienen documentación rustdoc (`cargo doc`).
-6. Las decisiones de arquitectura nuevas tienen un ADR en `docs/adr/`.
-7. Se ejecutó `graphify update .` para mantener el grafo de código al día.
+1. `make test` termina en verde: formato, clippy y pruebas con PostgreSQL, incluidas las de integración. Revisa el informe en `reports/tests/latest.md`.
+2. Los endpoints nuevos tienen anotación `utoipa::path` y aparecen en `/api/v1/openapi.json`.
+3. Los elementos públicos nuevos tienen documentación rustdoc (`cargo doc`).
+4. Las decisiones de arquitectura nuevas tienen un ADR en `docs/adr/`.
+5. Se ejecutó `graphify update .` para mantener el grafo de código al día.
 
 ## Reglas de código
 
