@@ -12,6 +12,7 @@ use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberI
 use crate::api::{routes::build_router, state::AppState};
 use crate::config::Config;
 use crate::infrastructure::database;
+use crate::infrastructure::idempotency;
 use crate::infrastructure::jobs::{self, Worker};
 use crate::infrastructure::mail::Mailer;
 use crate::infrastructure::telemetry;
@@ -44,11 +45,13 @@ pub async fn run(config: Config) -> Result<(), BootError> {
 
     // Tareas periódicas: una sola pendiente por tipo gracias a la deduplicación.
     jobs::schedule_once(&pool, identity_jobs::PURGE_EXPIRED, Utc::now()).await?;
+    jobs::schedule_once(&pool, idempotency::PURGE_JOB, Utc::now()).await?;
     let mailer = Mailer::from_config(config.mail.as_ref())?;
     if !mailer.is_enabled() {
         tracing::warn!("outgoing mail is not configured; invitations are disabled");
     }
     let worker = Worker::new(pool.clone())
+        .register(idempotency::PURGE_JOB, idempotency::purge_handler())
         .register(
             identity_jobs::PURGE_EXPIRED,
             identity_jobs::purge_expired_handler(),
