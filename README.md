@@ -20,7 +20,7 @@ Life OS al estilo Notion, centrado en productividad y finanzas. Es un **monolito
 **To-do conocidos**
 
 - **Google OAuth:** el flujo OIDC existe en el código, pero nunca se probó contra Google y no forma parte de la primera versión. Sin `GOOGLE_CLIENT_ID` sus rutas responden 503.
-- Pendientes de Fase 2 en curso: paginación por cursor, rate limiting, cola de jobs con purga, envío de invitaciones por correo.
+- Pendientes de Fase 2 en curso: cola de jobs con purga, envío de invitaciones por correo.
 
 ## Stack
 

@@ -13,6 +13,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::api::extractors::{ApiJson, ApiPath, ApiQuery, CurrentUser, WorkspaceCtx};
+use crate::api::rate_limit::AuthRateLimit;
 use crate::api::state::AppState;
 use crate::modules::identity::application::{
     self as identity, ApiKeyView, AuthOutcome, CreatedApiKey, CreatedInvitation, InvitationView,
@@ -103,6 +104,7 @@ pub struct IdPath {
     post, path = "/api/v1/auth/register", tag = "identity",
     request_body = RegisterRequest,
     responses(
+        (status = 429, description = "Too many requests; see the Retry-After header"),
         (status = 201, description = "Account created", body = AuthOutcome),
         (status = 409, description = "Email already registered"),
         (status = 422, description = "Invalid input")
@@ -110,6 +112,7 @@ pub struct IdPath {
 )]
 pub async fn register(
     State(state): State<AppState>,
+    _limit: AuthRateLimit,
     ApiJson(body): ApiJson<RegisterRequest>,
 ) -> Result<(StatusCode, Json<AuthOutcome>), AppError> {
     let outcome = identity::register(
@@ -128,14 +131,17 @@ pub async fn register(
     post, path = "/api/v1/auth/login", tag = "identity",
     request_body = LoginRequest,
     responses(
+        (status = 429, description = "Too many requests; see the Retry-After header"),
         (status = 200, description = "Signed in", body = AuthOutcome),
         (status = 401, description = "Invalid credentials")
     )
 )]
 pub async fn login(
     State(state): State<AppState>,
+    _limit: AuthRateLimit,
     ApiJson(body): ApiJson<LoginRequest>,
 ) -> Result<Json<AuthOutcome>, AppError> {
+    state.rate_limits.check_login_email(&body.email)?;
     Ok(Json(
         identity::login(&state.db, &state.auth, &body.email, &body.password).await?,
     ))
@@ -146,12 +152,14 @@ pub async fn login(
     post, path = "/api/v1/auth/refresh", tag = "identity",
     request_body = RefreshRequest,
     responses(
+        (status = 429, description = "Too many requests; see the Retry-After header"),
         (status = 200, description = "New token pair", body = TokenPair),
         (status = 401, description = "Refresh token invalid, expired or reused")
     )
 )]
 pub async fn refresh(
     State(state): State<AppState>,
+    _limit: AuthRateLimit,
     ApiJson(body): ApiJson<RefreshRequest>,
 ) -> Result<Json<TokenPair>, AppError> {
     Ok(Json(
@@ -473,6 +481,7 @@ pub async fn revoke_invitation(
     security(("bearer" = [])),
     request_body = AcceptInvitationRequest,
     responses(
+        (status = 429, description = "Too many requests; see the Retry-After header"),
         (status = 200, body = WorkspaceView),
         (status = 401),
         (status = 403, description = "Invitation was sent to a different email"),
@@ -482,6 +491,7 @@ pub async fn revoke_invitation(
 )]
 pub async fn accept_invitation(
     State(state): State<AppState>,
+    _limit: AuthRateLimit,
     user: CurrentUser,
     ApiJson(body): ApiJson<AcceptInvitationRequest>,
 ) -> Result<Json<WorkspaceView>, AppError> {

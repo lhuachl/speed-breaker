@@ -19,4 +19,4 @@ Fase 2 introduce cuentas, sesiones, API keys, invitaciones y Google OAuth. Los d
 - Un access token robado sigue válido hasta expirar, salvo que se cierre su sesión (ventana de 15 min).
 - Cada petición autenticada consulta `sessions`. Es un coste aceptable en el MVP; se puede cachear más adelante.
 - La comparación del hash de la API key no es de tiempo constante. Es aceptable porque el hash es de 256 bits y el atacante no puede influir en él.
-- Sin límite de intentos de login todavía (rate limiting pendiente).
+- **Rate limiting** en memoria (una sola instancia, ADR 0007): 20 peticiones por minuto y por IP en registro, login, refresh y aceptar invitación, y 10 intentos de login por email cada 15 minutos. Responde 429 con `Retry-After`. La IP sale de `X-Forwarded-For` solo con `TRUST_FORWARDED_FOR=true` (detrás de Caddy); si no, se usa la dirección del peer, para que la cabecera no se pueda falsificar. Los contadores se pierden al reiniciar, lo que es aceptable.
