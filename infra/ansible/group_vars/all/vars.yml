@@ -1,0 +1,28 @@
+---
+# Valores no secretos. Los secretos (vault_*) van en group_vars/all/vault.yml,
+# cifrado con ansible-vault (plantilla en ../../vault.example.yml).
+
+app_dir: /opt/speed-breaker
+app_version: "0.1.0"
+dockerhub_repo: usuario/speed-breaker
+dockerhub_username: usuario
+
+domain: speed-breaker.example.com
+
+database_max_connections: 10
+access_token_ttl_seconds: 900
+refresh_token_ttl_seconds: 1209600
+rate_limit_auth_per_minute: 20
+rate_limit_login_per_email: 10
+
+# OCI Email Delivery (cambia la región por la tuya).
+smtp_host: smtp.email.eu-madrid-1.oci.oraclecloud.com
+smtp_port: 587
+smtp_security: starttls
+mail_from: "Speed-Breaker <no-reply@speed-breaker.example.com>"
+
+log_filter: info
+sentry_traces_sample_rate: "0.1"
+
+backup_dir: /var/backups/speed-breaker
+backup_retention_days: 14

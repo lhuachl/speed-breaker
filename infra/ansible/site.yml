@@ -1,0 +1,216 @@
+---
+# Configura el servidor de Speed-Breaker y despliega la versión indicada (ADR 0007).
+#
+#   ansible-playbook site.yml --ask-vault-pass                      # todo
+#   ansible-playbook site.yml --ask-vault-pass --tags deploy        # solo desplegar
+#   ansible-playbook site.yml --ask-vault-pass -e app_version=0.2.0 --tags deploy
+#
+# Etiquetas: base, firewall, docker, deploy, backup.
+
+- name: Servidor de Speed-Breaker
+  hosts: app
+  become: true
+
+  pre_tasks:
+    - name: Comprobar que los secretos están definidos y no son los de ejemplo
+      ansible.builtin.assert:
+        that:
+          - item.value is defined
+          - item.value | length > 0
+          - "'cambia-esto' not in item.value"
+        fail_msg: >-
+          Falta el secreto {{ item.key }} o sigue con el valor de ejemplo.
+          Copia vault.example.yml a group_vars/all/vault.yml y cífralo con ansible-vault.
+        quiet: true
+      loop: "{{ required_secrets | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      vars:
+        required_secrets:
+          vault_postgres_password: "{{ vault_postgres_password | default('') }}"
+          vault_jwt_secret: "{{ vault_jwt_secret | default('') }}"
+      tags: [always]
+
+    - name: Comprobar la longitud mínima del secreto JWT
+      ansible.builtin.assert:
+        that: vault_jwt_secret | length >= 32
+        fail_msg: vault_jwt_secret debe tener al menos 32 caracteres.
+        quiet: true
+      tags: [always]
+
+  tasks:
+    # ---------------------------------------------------------------- base
+    - name: Actualizar paquetes e instalar utilidades base
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: safe
+        name:
+          - ca-certificates
+          - curl
+          - gnupg
+          - unattended-upgrades
+          - fail2ban
+          - iptables-persistent
+        state: present
+      tags: [base]
+
+    - name: Activar actualizaciones de seguridad automáticas
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+        mode: "0644"
+      tags: [base]
+
+    # ------------------------------------------------------------ firewall
+    # Las imágenes Ubuntu de OCI traen reglas iptables que rechazan todo salvo SSH.
+    - name: Permitir HTTP y HTTPS (TCP) en iptables
+      ansible.builtin.iptables:
+        chain: INPUT
+        protocol: tcp
+        destination_port: "{{ item }}"
+        ctstate: [NEW]
+        jump: ACCEPT
+        action: insert
+        rule_num: "5"
+        comment: speed-breaker
+      loop: ["80", "443"]
+      notify: Guardar reglas de iptables
+      tags: [firewall]
+
+    - name: Permitir HTTP/3 (UDP 443) en iptables
+      ansible.builtin.iptables:
+        chain: INPUT
+        protocol: udp
+        destination_port: "443"
+        jump: ACCEPT
+        action: insert
+        rule_num: "5"
+        comment: speed-breaker
+      notify: Guardar reglas de iptables
+      tags: [firewall]
+
+    # -------------------------------------------------------------- docker
+    - name: Añadir la clave del repositorio de Docker
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+      tags: [docker]
+
+    - name: Añadir el repositorio de Docker
+      ansible.builtin.apt_repository:
+        repo: >-
+          deb [arch={{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}
+          signed-by=/etc/apt/keyrings/docker.asc]
+          https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable
+        filename: docker
+        state: present
+      tags: [docker]
+
+    - name: Instalar Docker Engine y el plugin de compose
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-compose-plugin
+        state: present
+        update_cache: true
+      tags: [docker]
+
+    - name: Arrancar Docker al inicio
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+      tags: [docker]
+
+    # -------------------------------------------------------------- deploy
+    - name: Crear el directorio de la aplicación
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+      tags: [deploy, backup]
+
+    - name: Copiar el stack de docker compose y el Caddyfile
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../deploy/{{ item }}"
+        dest: "{{ app_dir }}/{{ item }}"
+        mode: "0640"
+      loop:
+        - docker-compose.prod.yml
+        - Caddyfile
+      tags: [deploy]
+
+    - name: Escribir el .env de producción (solo legible por root)
+      ansible.builtin.template:
+        src: env.j2
+        dest: "{{ app_dir }}/.env"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      tags: [deploy]
+
+    - name: Iniciar sesión en Docker Hub (solo si la imagen es privada)
+      ansible.builtin.command:
+        cmd: docker login --username {{ dockerhub_username }} --password-stdin
+        stdin: "{{ vault_dockerhub_token }}"
+      when: vault_dockerhub_token | default('') | length > 0
+      changed_when: false
+      no_log: true
+      tags: [deploy]
+
+    - name: Descargar las imágenes
+      ansible.builtin.command:
+        cmd: docker compose -f docker-compose.prod.yml pull
+        chdir: "{{ app_dir }}"
+      register: pull
+      changed_when: "'Pulled' in pull.stderr or 'Downloaded' in pull.stderr"
+      tags: [deploy]
+
+    - name: Levantar el stack
+      ansible.builtin.command:
+        cmd: docker compose -f docker-compose.prod.yml up -d --remove-orphans
+        chdir: "{{ app_dir }}"
+      register: up
+      changed_when: "'Started' in up.stderr or 'Recreated' in up.stderr or 'Created' in up.stderr"
+      tags: [deploy]
+
+    - name: Esperar a que la aplicación esté sana
+      ansible.builtin.command:
+        cmd: docker inspect --format {% raw %}'{{.State.Health.Status}}'{% endraw %} speed-breaker-app-1
+      register: health
+      until: health.stdout == "healthy"
+      retries: 30
+      delay: 5
+      changed_when: false
+      tags: [deploy]
+
+    # -------------------------------------------------------------- backup
+    - name: Instalar el script de copia de seguridad de PostgreSQL
+      ansible.builtin.template:
+        src: backup.sh.j2
+        dest: /usr/local/bin/speed-breaker-backup
+        mode: "0750"
+      tags: [backup]
+
+    - name: Programar la copia diaria
+      ansible.builtin.cron:
+        name: speed-breaker postgres backup
+        minute: "15"
+        hour: "3"
+        job: /usr/local/bin/speed-breaker-backup >> /var/log/speed-breaker-backup.log 2>&1
+        user: root
+      tags: [backup]
+
+  handlers:
+    - name: Guardar reglas de iptables
+      ansible.builtin.command:
+        cmd: netfilter-persistent save
+      changed_when: true

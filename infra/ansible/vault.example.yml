@@ -1,0 +1,14 @@
+---
+# Plantilla de secretos. Uso:
+#   cp vault.example.yml group_vars/all/vault.yml
+#   (rellena los valores)
+#   ansible-vault encrypt group_vars/all/vault.yml
+# El playbook se niega a desplegar si algún valor sigue siendo "cambia-esto".
+
+vault_postgres_password: cambia-esto
+vault_jwt_secret: cambia-esto-con-al-menos-32-caracteres-aleatorios
+vault_smtp_username: ""
+vault_smtp_password: ""
+vault_sentry_dsn: ""
+# Solo si la imagen de Docker Hub es privada (token de acceso, no la contraseña).
+vault_dockerhub_token: ""

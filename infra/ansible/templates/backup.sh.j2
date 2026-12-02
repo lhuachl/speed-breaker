@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Copia de seguridad diaria de PostgreSQL. Generado por Ansible.
+# Restaurar: gunzip -c <fichero> | docker compose -f {{ app_dir }}/docker-compose.prod.yml exec -T db psql -U speed -d speed_breaker
+set -euo pipefail
+
+backup_dir={{ backup_dir }}
+mkdir -p "$backup_dir"
+chmod 700 "$backup_dir"
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+target="$backup_dir/speed_breaker-$stamp.sql.gz"
+
+docker compose -f {{ app_dir }}/docker-compose.prod.yml exec -T db \
+    pg_dump -U speed -d speed_breaker --no-owner \
+    | gzip > "$target.partial"
+mv "$target.partial" "$target"
+chmod 600 "$target"
+
+# Retención local; copiar fuera del servidor (p. ej. OCI Object Storage) es un paso pendiente.
+find "$backup_dir" -name 'speed_breaker-*.sql.gz' -mtime +{{ backup_retention_days }} -delete
+
+echo "$(date -u +%FT%TZ) backup ok: $target"
