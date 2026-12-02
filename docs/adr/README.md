@@ -8,3 +8,5 @@
 | [0004](0004-jobs-in-postgres.md) | Cola de trabajos en PostgreSQL | aceptado |
 | [0005](0005-time-outside-ledger.md) | El tiempo no entra al ledger en el MVP | aceptado |
 | [0006](0006-auth-and-tokens.md) | Autenticación, sesiones y API keys | aceptado |
+| [0007](0007-single-server-deployment.md) | Despliegue en un solo servidor con Docker en OCI | aceptado |
+| [0008](0008-observability-sentry.md) | Observabilidad con tracing y Sentry | aceptado |
