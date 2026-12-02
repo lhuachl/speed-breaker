@@ -1,0 +1,386 @@
+//! Handlers HTTP de proyectos y tareas. Solo interpretan la petición, comprueban
+//! el rol mínimo, invocan un caso de uso y devuelven la respuesta.
+//!
+//! Permisos: leer exige `viewer`; crear, modificar y borrar tareas, `editor`;
+//! borrar un proyecto entero, `admin`, porque arrastra en cascada todas sus
+//! tareas (también las de otros miembros). Un editor puede archivarlo.
+
+use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+use chrono::NaiveDate;
+use serde::Deserialize;
+use utoipa::IntoParams;
+use uuid::Uuid;
+
+use crate::api::extractors::{ApiJson, ApiPath, ApiQuery, WorkspaceCtx};
+use crate::api::state::AppState;
+use crate::modules::identity::application::Role;
+use crate::modules::projects::application::{
+    self as projects, CreateProject, CreateTask, ProjectFilter, ProjectView, TaskFilter,
+    TaskPageRequest, TaskView, UpdateProject, UpdateTask,
+};
+use crate::modules::projects::domain::{
+    ProjectSort, ProjectStatus, TaskPriority, TaskSort, TaskStatus,
+};
+use crate::shared::errors::AppError;
+use crate::shared::pagination::{Limit, Page, PageQuery};
+
+// ------------------------------------------------------------- peticiones
+
+/// Ruta de un recurso del workspace: `{workspace_id}/.../{id}`.
+#[derive(Debug, Deserialize)]
+pub struct IdPath {
+    id: Uuid,
+}
+
+/// Filtros, orden y paginación del listado de proyectos.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListProjectsQuery {
+    /// Solo proyectos en este estado.
+    pub status: Option<ProjectStatus>,
+    /// `-created_at` (por defecto, más recientes primero) o `created_at`.
+    pub sort: Option<String>,
+    /// Número máximo de elementos por página (1 a 100, 25 por defecto).
+    pub limit: Option<u32>,
+    /// Cursor opaco devuelto como `next_cursor` por la página anterior.
+    pub cursor: Option<String>,
+}
+
+/// Filtros, orden y paginación de los listados de tareas.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListTasksQuery {
+    /// Solo tareas en este estado.
+    pub status: Option<TaskStatus>,
+    /// Solo tareas con esta prioridad.
+    pub priority: Option<TaskPriority>,
+    /// Solo tareas de este responsable.
+    pub assignee_id: Option<Uuid>,
+    /// Fecha límite igual o posterior (ISO 8601).
+    pub due_from: Option<NaiveDate>,
+    /// Fecha límite igual o anterior (ISO 8601).
+    pub due_to: Option<NaiveDate>,
+    /// `true` para listar solo tareas raíz (sin padre).
+    pub root_only: Option<bool>,
+    /// `position` (por defecto), `created_at` o `-created_at`.
+    pub sort: Option<String>,
+    /// Número máximo de elementos por página (1 a 100, 25 por defecto).
+    pub limit: Option<u32>,
+    /// Cursor opaco devuelto como `next_cursor` por la página anterior.
+    pub cursor: Option<String>,
+}
+
+impl ListTasksQuery {
+    fn into_parts(self) -> Result<(TaskFilter, TaskPageRequest), AppError> {
+        if let (Some(from), Some(to)) = (self.due_from, self.due_to)
+            && to < from
+        {
+            return Err(AppError::invalid_field(
+                "due_to",
+                "must be on or after due_from",
+            ));
+        }
+        let filter = TaskFilter {
+            status: self.status,
+            priority: self.priority,
+            assignee_id: self.assignee_id,
+            due_from: self.due_from,
+            due_to: self.due_to,
+            root_only: self.root_only.unwrap_or(false),
+        };
+        let page = TaskPageRequest {
+            limit: Limit::parse(self.limit)?,
+            sort: TaskSort::parse(self.sort.as_deref())?,
+            cursor: self.cursor,
+        };
+        Ok((filter, page))
+    }
+}
+
+// --------------------------------------------------------------- proyectos
+
+/// Proyectos del workspace, con filtro por estado y paginación por cursor.
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{workspace_id}/projects", tag = "projects",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier"), ListProjectsQuery),
+    responses((status = 200, body = Page<ProjectView>), (status = 401), (status = 404), (status = 422))
+)]
+pub async fn list_projects(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiQuery(query): ApiQuery<ListProjectsQuery>,
+) -> Result<Json<Page<ProjectView>>, AppError> {
+    ctx.require(Role::Viewer)?;
+    let sort = ProjectSort::parse(query.sort.as_deref())?;
+    let page = PageQuery {
+        limit: query.limit,
+        cursor: query.cursor,
+    }
+    .parse()?;
+    let filter = ProjectFilter {
+        status: query.status,
+    };
+    Ok(Json(
+        projects::list_projects(&state.db, ctx.workspace_id, &filter, sort, &page).await?,
+    ))
+}
+
+/// Crea un proyecto. Editor o superior.
+#[utoipa::path(
+    post, path = "/api/v1/workspaces/{workspace_id}/projects", tag = "projects",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
+    request_body = CreateProject,
+    responses(
+        (status = 201, body = ProjectView), (status = 401), (status = 403), (status = 404),
+        (status = 422, description = "Invalid input")
+    )
+)]
+pub async fn create_project(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiJson(body): ApiJson<CreateProject>,
+) -> Result<(StatusCode, Json<ProjectView>), AppError> {
+    ctx.require(Role::Editor)?;
+    let project = projects::create_project(&state.db, ctx.workspace_id, body).await?;
+    Ok((StatusCode::CREATED, Json(project)))
+}
+
+/// Un proyecto del workspace.
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{workspace_id}/projects/{id}", tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Project identifier")
+    ),
+    responses((status = 200, body = ProjectView), (status = 401), (status = 404))
+)]
+pub async fn get_project(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<IdPath>,
+) -> Result<Json<ProjectView>, AppError> {
+    ctx.require(Role::Viewer)?;
+    Ok(Json(
+        projects::get_project(&state.db, ctx.workspace_id, path.id).await?,
+    ))
+}
+
+/// Modifica un proyecto. Un campo ausente no cambia; `null` lo borra. Editor o superior.
+#[utoipa::path(
+    patch, path = "/api/v1/workspaces/{workspace_id}/projects/{id}", tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Project identifier")
+    ),
+    request_body = UpdateProject,
+    responses(
+        (status = 200, body = ProjectView), (status = 401), (status = 403), (status = 404),
+        (status = 422, description = "Invalid input")
+    )
+)]
+pub async fn update_project(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<IdPath>,
+    ApiJson(body): ApiJson<UpdateProject>,
+) -> Result<Json<ProjectView>, AppError> {
+    ctx.require(Role::Editor)?;
+    Ok(Json(
+        projects::update_project(&state.db, ctx.workspace_id, path.id, body).await?,
+    ))
+}
+
+/// Borra un proyecto con todas sus tareas. Admin o superior: es destructivo y
+/// afecta al trabajo de otros miembros; un editor puede archivarlo.
+#[utoipa::path(
+    delete, path = "/api/v1/workspaces/{workspace_id}/projects/{id}", tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Project identifier")
+    ),
+    responses((status = 204), (status = 401), (status = 403), (status = 404))
+)]
+pub async fn delete_project(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<IdPath>,
+) -> Result<StatusCode, AppError> {
+    ctx.require(Role::Admin)?;
+    projects::delete_project(&state.db, ctx.workspace_id, path.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ------------------------------------------------------------------ tareas
+
+/// Tareas de un proyecto (todas las de cualquier nivel salvo `root_only=true`).
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{workspace_id}/projects/{id}/tasks", tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Project identifier"),
+        ListTasksQuery
+    ),
+    responses((status = 200, body = Page<TaskView>), (status = 401), (status = 404), (status = 422))
+)]
+pub async fn list_tasks(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<IdPath>,
+    ApiQuery(query): ApiQuery<ListTasksQuery>,
+) -> Result<Json<Page<TaskView>>, AppError> {
+    ctx.require(Role::Viewer)?;
+    let (filter, page) = query.into_parts()?;
+    Ok(Json(
+        projects::list_tasks(&state.db, ctx.workspace_id, path.id, &filter, &page).await?,
+    ))
+}
+
+/// Crea una tarea o, con `parent_task_id`, una subtarea. Editor o superior.
+#[utoipa::path(
+    post, path = "/api/v1/workspaces/{workspace_id}/projects/{id}/tasks", tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Project identifier")
+    ),
+    request_body = CreateTask,
+    responses(
+        (status = 201, body = TaskView), (status = 401), (status = 403), (status = 404),
+        (status = 422, description = "Invalid input, foreign parent or assignee who is not a member")
+    )
+)]
+pub async fn create_task(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<IdPath>,
+    ApiJson(body): ApiJson<CreateTask>,
+) -> Result<(StatusCode, Json<TaskView>), AppError> {
+    ctx.require(Role::Editor)?;
+    let task = projects::create_task(&state.db, ctx.workspace_id, path.id, body).await?;
+    Ok((StatusCode::CREATED, Json(task)))
+}
+
+/// Una tarea del workspace.
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{workspace_id}/tasks/{id}", tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Task identifier")
+    ),
+    responses((status = 200, body = TaskView), (status = 401), (status = 404))
+)]
+pub async fn get_task(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<IdPath>,
+) -> Result<Json<TaskView>, AppError> {
+    ctx.require(Role::Viewer)?;
+    Ok(Json(
+        projects::get_task(&state.db, ctx.workspace_id, path.id).await?,
+    ))
+}
+
+/// Modifica una tarea. `completed_at` sigue al estado; un nuevo padre debe ser
+/// del mismo proyecto y no puede ser la propia tarea ni una de sus subtareas.
+#[utoipa::path(
+    patch, path = "/api/v1/workspaces/{workspace_id}/tasks/{id}", tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Task identifier")
+    ),
+    request_body = UpdateTask,
+    responses(
+        (status = 200, body = TaskView), (status = 401), (status = 403), (status = 404),
+        (status = 422, description = "Invalid input, cycle, foreign parent or assignee who is not a member")
+    )
+)]
+pub async fn update_task(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<IdPath>,
+    ApiJson(body): ApiJson<UpdateTask>,
+) -> Result<Json<TaskView>, AppError> {
+    ctx.require(Role::Editor)?;
+    Ok(Json(
+        projects::update_task(&state.db, ctx.workspace_id, path.id, body).await?,
+    ))
+}
+
+/// Borra una tarea y sus subtareas. Editor o superior.
+#[utoipa::path(
+    delete, path = "/api/v1/workspaces/{workspace_id}/tasks/{id}", tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Task identifier")
+    ),
+    responses((status = 204), (status = 401), (status = 403), (status = 404))
+)]
+pub async fn delete_task(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<IdPath>,
+) -> Result<StatusCode, AppError> {
+    ctx.require(Role::Editor)?;
+    projects::delete_task(&state.db, ctx.workspace_id, path.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Subtareas directas de una tarea, ordenadas por `position`.
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{workspace_id}/tasks/{id}/subtasks", tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Parent task identifier"),
+        ListTasksQuery
+    ),
+    responses((status = 200, body = Page<TaskView>), (status = 401), (status = 404), (status = 422))
+)]
+pub async fn list_subtasks(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<IdPath>,
+    ApiQuery(query): ApiQuery<ListTasksQuery>,
+) -> Result<Json<Page<TaskView>>, AppError> {
+    ctx.require(Role::Viewer)?;
+    let (filter, page) = query.into_parts()?;
+    Ok(Json(
+        projects::list_subtasks(&state.db, ctx.workspace_id, path.id, &filter, &page).await?,
+    ))
+}
+
+/// Rutas del módulo, todas bajo `/api/v1/workspaces/{workspace_id}`.
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/v1/workspaces/{workspace_id}/projects",
+            get(list_projects).post(create_project),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/projects/{id}",
+            get(get_project)
+                .patch(update_project)
+                .delete(delete_project),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/projects/{id}/tasks",
+            get(list_tasks).post(create_task),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/tasks/{id}",
+            get(get_task).patch(update_task).delete(delete_task),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/tasks/{id}/subtasks",
+            get(list_subtasks),
+        )
+}
