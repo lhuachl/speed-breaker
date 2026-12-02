@@ -4,3 +4,11 @@
 .DS_Store
 graphify-out/
 reports/
+# Terraform: estado, variables con OCIDs y caché del provider
+infra/terraform/.terraform/
+infra/terraform/*.tfstate*
+infra/terraform/terraform.tfvars
+# Ansible: inventario real y secretos (el vault se guarda fuera del repo o cifrado a propósito)
+infra/ansible/inventory.ini
+infra/ansible/group_vars/all/vault.yml
+__pycache__/
