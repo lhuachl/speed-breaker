@@ -56,6 +56,12 @@ Los informes no se versionan (`reports/` está en `.gitignore`). En CI se public
 
 Las pruebas de integración usan `#[sqlx::test]`: cada test recibe su propia base de datos con las migraciones aplicadas.
 
+## Documentación
+
+- **API (contrato):** OpenAPI generado desde el código, en `/api/v1/openapi.json`, y navegable con Scalar en `/docs`.
+- **Código (estilo jsdoc):** rustdoc. Todo elemento público está documentado (lint `missing_docs`). `make docs` genera el sitio en `target/doc` y lo abre.
+- **Decisiones:** ADRs en [docs/adr](docs/adr/README.md).
+
 ## Estructura
 
 ```

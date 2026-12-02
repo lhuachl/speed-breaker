@@ -142,6 +142,7 @@ def render_markdown(data: dict, suites: list[Suite], logs: dict[str, str]) -> st
     out.append("| Verificación | Estado |\n|---|---|")
     out.append(f"| `cargo fmt --check` | {gate(data['gates']['fmt'])} |")
     out.append(f"| `cargo clippy -D warnings` | {gate(data['gates']['clippy'])} |")
+    out.append(f"| `cargo doc` (rustdoc) | {gate(data['gates']['docs'])} |")
     out.append(f"| `cargo test` | {gate(data['gates']['tests'])} |\n")
 
     out.append("## Resumen por suite\n")
@@ -169,6 +170,9 @@ def render_markdown(data: dict, suites: list[Suite], logs: dict[str, str]) -> st
     if data["gates"]["clippy"] != 0:
         out.append("## Salida de clippy\n")
         out.append(f"```text\n{tail(logs['clippy'])}\n```\n")
+    if data["gates"]["docs"] != 0:
+        out.append("## Salida de rustdoc\n")
+        out.append(f"```text\n{tail(logs['docs'])}\n```\n")
     if data["gates"]["fmt"] != 0:
         out.append("## Archivos sin formatear\n")
         out.append(f"```text\n{tail(logs['fmt'])}\n```\n")
@@ -199,6 +203,7 @@ def main() -> int:
     parser.add_argument("--out-dir", required=True, type=Path)
     parser.add_argument("--fmt-status", required=True, type=int)
     parser.add_argument("--clippy-status", required=True, type=int)
+    parser.add_argument("--docs-status", type=int, default=0)
     parser.add_argument("--test-status", required=True, type=int)
     parser.add_argument("--duration", required=True, type=int)
     args = parser.parse_args()
@@ -207,7 +212,7 @@ def main() -> int:
         name: (args.raw_dir / f"{name}.log").read_text(encoding="utf-8", errors="replace")
         if (args.raw_dir / f"{name}.log").exists()
         else ""
-        for name in ("fmt", "clippy", "test")
+        for name in ("fmt", "clippy", "docs", "test")
     }
     suites = parse_tests(logs["test"])
     now = datetime.now(timezone.utc)
@@ -217,7 +222,12 @@ def main() -> int:
         "failed": sum(s.failed for s in suites),
         "ignored": sum(s.ignored for s in suites),
     }
-    gates = {"fmt": args.fmt_status, "clippy": args.clippy_status, "tests": args.test_status}
+    gates = {
+        "fmt": args.fmt_status,
+        "clippy": args.clippy_status,
+        "docs": args.docs_status,
+        "tests": args.test_status,
+    }
     data = {
         "ok": all(v == 0 for v in gates.values()) and totals["failed"] == 0,
         "generated_at": now.strftime("%Y-%m-%d %H:%M:%S"),

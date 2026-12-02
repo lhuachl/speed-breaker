@@ -17,7 +17,9 @@ use uuid::Uuid;
 
 use crate::shared::errors::AppError;
 
+/// Cabecera de respuesta con el identificador de la petición.
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
+/// Tiempo máximo de una petición; al superarlo se responde 408.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 tokio::task_local! {
@@ -35,6 +37,7 @@ fn new_request_id() -> String {
     format!("req_{}", Uuid::now_v7().simple())
 }
 
+/// Middleware que envuelve cada petición: `request_id`, timeout, span de tracing y hub de Sentry.
 pub async fn request_context(req: Request, next: Next) -> Response {
     let request_id = new_request_id();
     let span = tracing::info_span!(

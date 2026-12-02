@@ -7,7 +7,9 @@ use crate::api::state::AppState;
 use crate::shared::errors::AppError;
 
 #[derive(Debug, Serialize)]
+/// Respuesta de las sondas de salud.
 pub struct Status {
+    /// `ok` (proceso vivo) o `ready` (base de datos disponible).
     pub status: &'static str,
 }
 

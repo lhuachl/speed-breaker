@@ -41,7 +41,7 @@ Una rama se fusiona en `develop` solo si:
 
 1. `make test` termina en verde: formato, clippy y pruebas con PostgreSQL, incluidas las de integración. Revisa el informe en `reports/tests/latest.md`.
 2. Los endpoints nuevos tienen anotación `utoipa::path` y aparecen en `/api/v1/openapi.json`.
-3. Los elementos públicos nuevos tienen documentación rustdoc (`cargo doc`).
+3. Todo elemento público tiene documentación rustdoc (`///`). El lint `missing_docs` lo exige: sin ella, clippy falla. `make docs` genera y abre la documentación.
 4. Las decisiones de arquitectura nuevas tienen un ADR en `docs/adr/`.
 5. Se ejecutó `graphify update .` para mantener el grafo de código al día.
 

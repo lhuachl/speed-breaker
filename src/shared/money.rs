@@ -8,14 +8,23 @@ use crate::shared::errors::AppError;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
+/// Código de divisa validado: ISO 4217 o una divisa propia del workspace.
 pub struct CurrencyCode(String);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+/// Errores de importes y divisas.
 pub enum MoneyError {
     #[error("invalid currency code: {0}")]
+    /// El código de divisa no tiene un formato válido.
     InvalidCurrencyCode(String),
     #[error("currency mismatch: {left} vs {right}")]
-    CurrencyMismatch { left: String, right: String },
+    /// Se intentó operar con divisas distintas.
+    CurrencyMismatch {
+        /// Divisa del primer operando.
+        left: String,
+        /// Divisa del segundo operando.
+        right: String,
+    },
 }
 
 impl From<MoneyError> for AppError {
@@ -45,6 +54,7 @@ impl CurrencyCode {
         }
     }
 
+    /// Código como texto.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -65,6 +75,7 @@ impl From<CurrencyCode> for String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Importe con su divisa. Las operaciones fallan si las divisas no coinciden.
 pub struct Money {
     /// Serializado como cadena decimal para no perder precisión en JSON.
     #[serde(with = "rust_decimal::serde::str")]
@@ -73,18 +84,22 @@ pub struct Money {
 }
 
 impl Money {
+    /// Crea un importe.
     pub fn new(amount: Decimal, currency: CurrencyCode) -> Self {
         Self { amount, currency }
     }
 
+    /// Cantidad decimal.
     pub fn amount(&self) -> Decimal {
         self.amount
     }
 
+    /// Divisa del importe.
     pub fn currency(&self) -> &CurrencyCode {
         &self.currency
     }
 
+    /// Suma dos importes de la misma divisa.
     pub fn checked_add(&self, other: &Money) -> Result<Money, MoneyError> {
         self.ensure_same_currency(other)?;
         Ok(Money::new(
@@ -93,6 +108,7 @@ impl Money {
         ))
     }
 
+    /// Resta dos importes de la misma divisa.
     pub fn checked_sub(&self, other: &Money) -> Result<Money, MoneyError> {
         self.ensure_same_currency(other)?;
         Ok(Money::new(

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ejecuta las verificaciones del proyecto (formato, clippy y pruebas) y, al
+# Ejecuta las verificaciones del proyecto (formato, clippy, rustdoc y pruebas) y, al
 # terminar, genera automáticamente el informe en reports/tests/:
 #   - latest.md / latest.json            último informe
 #   - test-report-<fecha UTC>.md        histórico (se conservan los últimos 20)
@@ -25,6 +25,10 @@ echo "==> cargo clippy --all-targets -- -D warnings"
 cargo clippy --all-targets --color never -- -D warnings >"$RAW_DIR/clippy.log" 2>&1
 clippy_status=$?
 
+echo "==> cargo doc (rustdoc, avisos como errores)"
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --color never >"$RAW_DIR/docs.log" 2>&1
+docs_status=$?
+
 echo "==> cargo test --no-fail-fast"
 cargo test --no-fail-fast --color never >"$RAW_DIR/test.log" 2>&1
 test_status=$?
@@ -37,11 +41,12 @@ python3 scripts/render_test_report.py \
     --out-dir "$OUT_DIR" \
     --fmt-status "$fmt_status" \
     --clippy-status "$clippy_status" \
+    --docs-status "$docs_status" \
     --test-status "$test_status" \
     --duration "$((finished - started))"
 report_status=$?
 
-if (( fmt_status != 0 || clippy_status != 0 || test_status != 0 || report_status != 0 )); then
+if (( fmt_status != 0 || clippy_status != 0 || docs_status != 0 || test_status != 0 || report_status != 0 )); then
     echo "Verificación fallida. Detalle en $OUT_DIR/latest.md"
     exit 1
 fi

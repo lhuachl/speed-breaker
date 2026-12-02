@@ -7,8 +7,8 @@
 
 pub mod application;
 pub mod domain;
-pub mod google;
-pub mod http;
+pub(crate) mod google;
+pub(crate) mod http;
 pub mod jobs;
-pub mod repository;
-pub mod tokens;
+pub(crate) mod repository;
+pub(crate) mod tokens;

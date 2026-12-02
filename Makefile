@@ -28,5 +28,5 @@ lint: ## Clippy con warnings como errores
 fmt: ## Formatea el código
 	cargo fmt
 
-docs: ## Genera la documentación rustdoc en target/doc
-	cargo doc --no-deps
+docs: ## Genera la documentación rustdoc en target/doc y la abre
+	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --open

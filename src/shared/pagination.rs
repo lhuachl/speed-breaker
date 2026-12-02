@@ -9,10 +9,13 @@ use uuid::Uuid;
 
 use crate::shared::errors::AppError;
 
+/// Tamaño de página por defecto.
 pub const DEFAULT_LIMIT: u32 = 25;
+/// Tamaño de página máximo.
 pub const MAX_LIMIT: u32 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Tamaño de página validado (1 a `MAX_LIMIT`).
 pub struct Limit(u32);
 
 impl Limit {
@@ -27,23 +30,29 @@ impl Limit {
         }
     }
 
+    /// Valor numérico del límite.
     pub fn get(self) -> u32 {
         self.0
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Posición en una colección ordenada por `(created_at, id)`.
 pub struct Cursor {
+    /// Marca de tiempo de la última fila vista.
     pub created_at: DateTime<Utc>,
+    /// Id de la última fila vista; desempata.
     pub id: Uuid,
 }
 
 impl Cursor {
+    /// Codifica el cursor como texto opaco base64url.
     pub fn encode(&self) -> String {
         let raw = format!("{}|{}", self.created_at.to_rfc3339(), self.id);
         URL_SAFE_NO_PAD.encode(raw)
     }
 
+    /// Decodifica un cursor; un texto manipulado es `VALIDATION_FAILED`.
     pub fn decode(token: &str) -> Result<Self, AppError> {
         let invalid = || AppError::invalid_field("cursor", "malformed cursor");
         let bytes = URL_SAFE_NO_PAD.decode(token).map_err(|_| invalid())?;

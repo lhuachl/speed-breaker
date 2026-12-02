@@ -34,73 +34,110 @@ const DISPLAY_NAME_MAX: usize = 80;
 // ------------------------------------------------------------------ vistas
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+/// Perfil público de un usuario.
 pub struct UserView {
+    /// Identificador del usuario.
     pub id: Uuid,
+    /// Email normalizado en minúsculas.
     pub email: String,
+    /// Nombre visible.
     pub display_name: String,
+    /// Zona horaria IANA.
     pub timezone: String,
+    /// Fecha de alta.
     pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+/// Par de tokens de una sesión.
 pub struct TokenPair {
+    /// JWT de acceso para la cabecera `Authorization: Bearer`.
     pub access_token: String,
+    /// Token opaco para `POST /auth/refresh`; se rota en cada uso.
     pub refresh_token: String,
     /// Segundos de vida del access token.
     pub expires_in: i64,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+/// Resultado de registrarse o iniciar sesión.
 pub struct AuthOutcome {
+    /// Usuario autenticado.
     pub user: UserView,
+    /// Tokens de la nueva sesión.
     pub tokens: TokenPair,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+/// Workspace visto por uno de sus miembros.
 pub struct WorkspaceView {
+    /// Identificador del workspace.
     pub id: Uuid,
+    /// Nombre.
     pub name: String,
     /// `personal` o `shared`.
     pub kind: String,
     /// Rol del usuario que consulta.
     pub role: Option<Role>,
+    /// Fecha de creación.
     pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+/// Miembro de un workspace.
 pub struct MemberView {
+    /// Identificador del usuario.
     pub user_id: Uuid,
+    /// Email del miembro.
     pub email: String,
+    /// Nombre visible.
     pub display_name: String,
+    /// Rol en el workspace.
     pub role: Role,
+    /// Fecha de incorporación.
     pub joined_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+/// Invitación a un workspace, sin el token (solo viaja por correo).
 pub struct InvitationView {
+    /// Identificador de la invitación.
     pub id: Uuid,
+    /// Email invitado; solo ese usuario puede aceptarla.
     pub email: String,
+    /// Rol que obtendrá al aceptar.
     pub role: Role,
     /// `pending`, `accepted`, `revoked` o `expired`.
     pub status: &'static str,
+    /// Fecha de caducidad.
     pub expires_at: DateTime<Utc>,
+    /// Fecha de creación.
     pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+/// API key de un workspace, sin su secreto.
 pub struct ApiKeyView {
+    /// Identificador de la clave.
     pub id: Uuid,
+    /// Nombre descriptivo.
     pub name: String,
+    /// Rol con el que actúa la clave.
     pub role: Role,
     /// Identificador público de la clave (parte visible del token).
     pub prefix: String,
+    /// Fecha de creación.
     pub created_at: DateTime<Utc>,
+    /// Último uso, si lo hubo.
     pub last_used_at: Option<DateTime<Utc>>,
+    /// Fecha de revocación, si está revocada.
     pub revoked_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
+/// API key recién creada, con su token completo.
 pub struct CreatedApiKey {
+    /// Datos de la clave.
     pub key: ApiKeyView,
     /// Token completo. Se muestra una sola vez.
     pub token: String,
@@ -217,6 +254,7 @@ async fn create_user_with_personal_workspace(
 
 // ----------------------------------------------------------- autenticación
 
+/// Registra una cuenta con email y contraseña y crea su workspace personal en la misma transacción.
 pub async fn register(
     db: &PgPool,
     auth: &AuthConfig,
@@ -246,6 +284,7 @@ pub async fn register(
     })
 }
 
+/// Inicia sesión con email y contraseña. Un email inexistente y una contraseña incorrecta responden igual y tardan lo mismo.
 pub async fn login(
     db: &PgPool,
     auth: &AuthConfig,
@@ -319,10 +358,15 @@ pub async fn session_is_active(
 // ------------------------------------------------------------- Google OAuth
 
 #[derive(Debug, Clone)]
+/// Identidad verificada devuelta por Google.
 pub struct GoogleIdentity {
+    /// Identificador estable del usuario en Google (`sub`).
     pub subject: String,
+    /// Email de la cuenta de Google.
     pub email: String,
+    /// `true` si Google verificó el email.
     pub email_verified: bool,
+    /// Nombre de la cuenta, si lo hay.
     pub name: Option<String>,
 }
 
@@ -401,6 +445,7 @@ fn google_display_name(name: Option<&str>, email: &str) -> String {
 
 // ------------------------------------------------------------------ usuario
 
+/// Perfil del usuario autenticado.
 pub async fn get_me(db: &PgPool, user_id: Uuid) -> Result<UserView, AppError> {
     let user = repo::find_user(db, user_id)
         .await?
@@ -408,6 +453,7 @@ pub async fn get_me(db: &PgPool, user_id: Uuid) -> Result<UserView, AppError> {
     Ok(user_view(user))
 }
 
+/// Actualiza el nombre visible y la zona horaria del usuario.
 pub async fn update_me(
     db: &PgPool,
     user_id: Uuid,
@@ -424,6 +470,7 @@ pub async fn update_me(
 
 // --------------------------------------------------------------- workspaces
 
+/// Página de workspaces del usuario, con su rol en cada uno.
 pub async fn list_workspaces(
     db: &PgPool,
     user_id: Uuid,
@@ -449,6 +496,7 @@ pub async fn list_workspaces(
     Ok(Page { data, next_cursor })
 }
 
+/// Crea un workspace compartido con el usuario como owner.
 pub async fn create_shared_workspace(
     db: &PgPool,
     user_id: Uuid,
@@ -472,6 +520,7 @@ pub async fn create_shared_workspace(
     })
 }
 
+/// Detalle de un workspace para un miembro con el rol dado.
 pub async fn get_workspace(
     db: &PgPool,
     workspace_id: Uuid,
@@ -489,6 +538,7 @@ pub async fn get_workspace(
     })
 }
 
+/// Renombra un workspace. El handler exige rol admin o superior.
 pub async fn rename_workspace(
     db: &PgPool,
     workspace_id: Uuid,
@@ -510,6 +560,7 @@ pub async fn rename_workspace(
 
 // ------------------------------------------------------------------ miembros
 
+/// Página de miembros de un workspace.
 pub async fn list_members(
     db: &PgPool,
     workspace_id: Uuid,
@@ -561,6 +612,7 @@ pub async fn change_member_role(
     Ok(())
 }
 
+/// Quita a un miembro. Nadie quita a un owner ni a alguien con un rol superior al suyo.
 pub async fn remove_member(
     db: &PgPool,
     actor_role: Role,
@@ -603,6 +655,7 @@ fn invitation_view(
     })
 }
 
+/// Crea una invitación y encola su correo en la misma transacción (outbox).
 pub async fn create_invitation(
     db: &PgPool,
     actor_role: Role,
@@ -714,6 +767,7 @@ pub fn invitation_email(
     }
 }
 
+/// Página de invitaciones de un workspace, con su estado.
 pub async fn list_invitations(
     db: &PgPool,
     workspace_id: Uuid,
@@ -732,6 +786,7 @@ pub async fn list_invitations(
     Ok(Page { data, next_cursor })
 }
 
+/// Revoca una invitación pendiente.
 pub async fn revoke_invitation(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<(), AppError> {
     match repo::revoke_invitation(db, workspace_id, id).await? {
         0 => Err(AppError::NotFound),
@@ -795,6 +850,7 @@ fn api_key_view(row: repo::ApiKeyRow) -> Result<ApiKeyView, AppError> {
     })
 }
 
+/// Crea una API key. Su rol nunca supera el de quien la crea.
 pub async fn create_api_key(
     db: &PgPool,
     actor_role: Role,
@@ -833,6 +889,7 @@ pub async fn create_api_key(
     })
 }
 
+/// Página de API keys de un workspace.
 pub async fn list_api_keys(
     db: &PgPool,
     workspace_id: Uuid,
@@ -850,6 +907,7 @@ pub async fn list_api_keys(
     Ok(Page { data, next_cursor })
 }
 
+/// Revoca una API key; deja de valer en la siguiente petición.
 pub async fn revoke_api_key(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<(), AppError> {
     match repo::revoke_api_key(db, workspace_id, id).await? {
         0 => Err(AppError::NotFound),
