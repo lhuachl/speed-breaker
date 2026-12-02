@@ -3,7 +3,7 @@
 
 use axum::{
     Json,
-    extract::{FromRequest, FromRequestParts, Path, Request},
+    extract::{FromRequest, FromRequestParts, Path, Query, Request},
     http::{header::AUTHORIZATION, request::Parts},
 };
 use serde::{Deserialize, de::DeserializeOwned};
@@ -51,6 +51,24 @@ where
             .await
             .map(|Path(value)| ApiPath(value))
             .map_err(|err| AppError::invalid_field("path", &err.body_text()))
+    }
+}
+
+/// `Query` cuyo rechazo se convierte en `AppError::Validation`.
+pub struct ApiQuery<T>(pub T);
+
+impl<T, S> FromRequestParts<S> for ApiQuery<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        Query::<T>::from_request_parts(parts, state)
+            .await
+            .map(|Query(value)| ApiQuery(value))
+            .map_err(|err| AppError::invalid_field("query", &err.body_text()))
     }
 }
 
