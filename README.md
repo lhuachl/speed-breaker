@@ -61,6 +61,7 @@ Las pruebas de integración usan `#[sqlx::test]`: cada test recibe su propia bas
 - **API (contrato):** OpenAPI generado desde el código, en `/api/v1/openapi.json`, y navegable con Scalar en `/docs`.
 - **Código (estilo jsdoc):** rustdoc. Todo elemento público está documentado (lint `missing_docs`). `make docs` genera el sitio en `target/doc` y lo abre.
 - **Decisiones:** ADRs en [docs/adr](docs/adr/README.md).
+- **Despliegue:** guía paso a paso en [docs/deploy.md](docs/deploy.md) (Terraform + Ansible en OCI, Docker Hub).
 
 ## Estructura
 
