@@ -6,175 +6,17 @@
 //! de sesiones y de API keys, invitaciones solo para el email invitado y la
 //! regla de un único workspace personal.
 
-use std::sync::Arc;
+mod common;
 
 use axum::{
-    Router,
     body::Body,
-    http::{Method, Request, StatusCode, header::AUTHORIZATION},
-    response::Response,
+    http::{Method, Request, StatusCode},
 };
+use common::*;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use speed_breaker::{
-    api::{routes::build_router, state::AppState},
-    config::AuthConfig,
-};
 use sqlx::PgPool;
 use tower::ServiceExt;
-
-const PASSWORD: &str = "correct horse battery staple";
-
-fn app(db: PgPool) -> Router {
-    build_router(AppState {
-        db,
-        auth: Arc::new(AuthConfig {
-            jwt_secret: "0123456789abcdef0123456789abcdef".to_owned(),
-            access_ttl_seconds: 900,
-            refresh_ttl_seconds: 1_209_600,
-            google: None,
-        }),
-        google: None,
-    })
-}
-
-struct Client {
-    app: Router,
-    bearer: Option<String>,
-}
-
-impl Client {
-    fn new(db: &PgPool) -> Self {
-        Self {
-            app: app(db.clone()),
-            bearer: None,
-        }
-    }
-
-    fn with_token(db: &PgPool, token: &str) -> Self {
-        Self {
-            app: app(db.clone()),
-            bearer: Some(token.to_owned()),
-        }
-    }
-
-    async fn send(&self, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
-        let mut builder = Request::builder().method(method).uri(uri);
-        if let Some(token) = &self.bearer {
-            builder = builder.header(AUTHORIZATION, format!("Bearer {token}"));
-        }
-        let request = match body {
-            Some(json_body) => builder
-                .header("content-type", "application/json")
-                .body(Body::from(json_body.to_string())),
-            None => builder.body(Body::empty()),
-        }
-        .expect("request");
-
-        let response: Response = self.app.clone().oneshot(request).await.expect("service");
-        let status = response.status();
-        let bytes = response
-            .into_body()
-            .collect()
-            .await
-            .expect("body")
-            .to_bytes();
-        let value = if bytes.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null)
-        };
-        (status, value)
-    }
-
-    async fn get(&self, uri: &str) -> (StatusCode, Value) {
-        self.send(Method::GET, uri, None).await
-    }
-
-    async fn post(&self, uri: &str, body: Value) -> (StatusCode, Value) {
-        self.send(Method::POST, uri, Some(body)).await
-    }
-
-    async fn patch(&self, uri: &str, body: Value) -> (StatusCode, Value) {
-        self.send(Method::PATCH, uri, Some(body)).await
-    }
-
-    async fn delete(&self, uri: &str) -> (StatusCode, Value) {
-        self.send(Method::DELETE, uri, None).await
-    }
-}
-
-struct Session {
-    access: String,
-    refresh: String,
-    user_id: String,
-}
-
-async fn register(db: &PgPool, email: &str) -> Session {
-    let (status, body) = Client::new(db)
-        .post(
-            "/api/v1/auth/register",
-            json!({ "email": email, "password": PASSWORD, "display_name": "Test" }),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED, "register failed: {body}");
-    Session {
-        access: body["tokens"]["access_token"].as_str().unwrap().to_owned(),
-        refresh: body["tokens"]["refresh_token"].as_str().unwrap().to_owned(),
-        user_id: body["user"]["id"].as_str().unwrap().to_owned(),
-    }
-}
-
-async fn personal_workspace_id(db: &PgPool, session: &Session) -> String {
-    let (status, body) = Client::with_token(db, &session.access)
-        .get("/api/v1/workspaces")
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    body.as_array()
-        .unwrap()
-        .iter()
-        .find(|w| w["kind"] == "personal")
-        .expect("personal workspace")["id"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-async fn create_shared(db: &PgPool, owner: &Session, name: &str) -> String {
-    let (status, body) = Client::with_token(db, &owner.access)
-        .post("/api/v1/workspaces", json!({ "name": name }))
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::CREATED,
-        "create workspace failed: {body}"
-    );
-    body["id"].as_str().unwrap().to_owned()
-}
-
-/// Invita a `invitee_email` con `role` y lo hace aceptar con su sesión.
-async fn invite_and_accept(
-    db: &PgPool,
-    owner: &Session,
-    workspace_id: &str,
-    invitee: &Session,
-    invitee_email: &str,
-    role: &str,
-) {
-    let (status, body) = Client::with_token(db, &owner.access)
-        .post(
-            &format!("/api/v1/workspaces/{workspace_id}/invitations"),
-            json!({ "email": invitee_email, "role": role }),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED, "invite failed: {body}");
-    let token = body["token"].as_str().unwrap().to_owned();
-
-    let (status, body) = Client::with_token(db, &invitee.access)
-        .post("/api/v1/invitations/accept", json!({ "token": token }))
-        .await;
-    assert_eq!(status, StatusCode::OK, "accept failed: {body}");
-}
 
 // ------------------------------------------------------------- cuentas
 
@@ -186,7 +28,8 @@ async fn register_creates_exactly_one_personal_workspace(db: PgPool) {
         .await;
 
     assert_eq!(status, StatusCode::OK);
-    let personal: Vec<_> = body
+    assert!(body["next_cursor"].is_null());
+    let personal: Vec<_> = body["data"]
         .as_array()
         .unwrap()
         .iter()

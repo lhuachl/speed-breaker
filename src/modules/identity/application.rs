@@ -22,6 +22,7 @@ use crate::modules::identity::tokens::{
 };
 use crate::shared::errors::AppError;
 use crate::shared::ids::new_id;
+use crate::shared::pagination::{Cursor, Page, PageRequest, split_page};
 
 const INVITATION_TTL_DAYS: i64 = 7;
 const DISPLAY_NAME_MAX: usize = 80;
@@ -426,9 +427,18 @@ pub async fn update_me(
 
 // --------------------------------------------------------------- workspaces
 
-pub async fn list_workspaces(db: &PgPool, user_id: Uuid) -> Result<Vec<WorkspaceView>, AppError> {
-    let rows = repo::list_user_workspaces(db, user_id).await?;
-    rows.into_iter()
+pub async fn list_workspaces(
+    db: &PgPool,
+    user_id: Uuid,
+    page: &PageRequest,
+) -> Result<Page<WorkspaceView>, AppError> {
+    let rows = repo::list_user_workspaces(db, user_id, page).await?;
+    let (rows, next_cursor) = split_page(rows, page.limit, |row| Cursor {
+        created_at: row.created_at,
+        id: row.id,
+    });
+    let data = rows
+        .into_iter()
         .map(|row| {
             Ok(WorkspaceView {
                 id: row.id,
@@ -438,7 +448,8 @@ pub async fn list_workspaces(db: &PgPool, user_id: Uuid) -> Result<Vec<Workspace
                 created_at: row.created_at,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok(Page { data, next_cursor })
 }
 
 pub async fn create_shared_workspace(
@@ -502,9 +513,17 @@ pub async fn rename_workspace(
 
 // ------------------------------------------------------------------ miembros
 
-pub async fn list_members(db: &PgPool, workspace_id: Uuid) -> Result<Vec<MemberView>, AppError> {
-    repo::list_members(db, workspace_id)
-        .await?
+pub async fn list_members(
+    db: &PgPool,
+    workspace_id: Uuid,
+    page: &PageRequest,
+) -> Result<Page<MemberView>, AppError> {
+    let rows = repo::list_members(db, workspace_id, page).await?;
+    let (rows, next_cursor) = split_page(rows, page.limit, |row| Cursor {
+        created_at: row.joined_at,
+        id: row.user_id,
+    });
+    let data = rows
         .into_iter()
         .map(|row| {
             Ok(MemberView {
@@ -515,7 +534,8 @@ pub async fn list_members(db: &PgPool, workspace_id: Uuid) -> Result<Vec<MemberV
                 joined_at: row.joined_at,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok(Page { data, next_cursor })
 }
 
 /// Rol actual de un miembro objetivo. Un objetivo que no es miembro es `NotFound`.
@@ -616,10 +636,8 @@ pub async fn create_invitation(
     .await?;
 
     let now = Utc::now();
-    let row = repo::list_invitations(db, workspace_id)
+    let row = repo::find_invitation(db, workspace_id, id)
         .await?
-        .into_iter()
-        .find(|r| r.id == id)
         .ok_or(AppError::NotFound)?;
     Ok(CreatedInvitation {
         invitation: invitation_view(&row, now)?,
@@ -630,13 +648,19 @@ pub async fn create_invitation(
 pub async fn list_invitations(
     db: &PgPool,
     workspace_id: Uuid,
-) -> Result<Vec<InvitationView>, AppError> {
+    page: &PageRequest,
+) -> Result<Page<InvitationView>, AppError> {
     let now = Utc::now();
-    repo::list_invitations(db, workspace_id)
-        .await?
+    let rows = repo::list_invitations(db, workspace_id, page).await?;
+    let (rows, next_cursor) = split_page(rows, page.limit, |row| Cursor {
+        created_at: row.created_at,
+        id: row.id,
+    });
+    let data = rows
         .iter()
         .map(|row| invitation_view(row, now))
-        .collect()
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok(Page { data, next_cursor })
 }
 
 pub async fn revoke_invitation(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<(), AppError> {
@@ -740,12 +764,21 @@ pub async fn create_api_key(
     })
 }
 
-pub async fn list_api_keys(db: &PgPool, workspace_id: Uuid) -> Result<Vec<ApiKeyView>, AppError> {
-    repo::list_api_keys(db, workspace_id)
-        .await?
+pub async fn list_api_keys(
+    db: &PgPool,
+    workspace_id: Uuid,
+    page: &PageRequest,
+) -> Result<Page<ApiKeyView>, AppError> {
+    let rows = repo::list_api_keys(db, workspace_id, page).await?;
+    let (rows, next_cursor) = split_page(rows, page.limit, |row| Cursor {
+        created_at: row.created_at,
+        id: row.id,
+    });
+    let data = rows
         .into_iter()
         .map(api_key_view)
-        .collect()
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok(Page { data, next_cursor })
 }
 
 pub async fn revoke_api_key(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<(), AppError> {
