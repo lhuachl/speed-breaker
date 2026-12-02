@@ -42,11 +42,17 @@ cargo run                     # aplica migraciones y escucha en APP_HOST:APP_POR
 ## Pruebas
 
 ```bash
-docker compose up -d db
-DATABASE_URL=postgres://speed:speed@localhost:5432/speed_breaker cargo test
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
+make up      # PostgreSQL y Mailpit
+make test    # formato, clippy y pruebas; al terminar genera el informe
 ```
+
+Cada ejecución de `make test` escribe un **informe de pruebas** en `reports/tests/`:
+
+- `latest.md`: verificaciones, resumen por suite, pruebas fallidas con su mensaje y listado completo.
+- `latest.json`: el mismo resultado en formato máquina (lo usa el CI).
+- `test-report-<fecha UTC>.md`: histórico de los últimos 20 informes.
+
+Los informes no se versionan (`reports/` está en `.gitignore`). En CI se publican como artefacto.
 
 Las pruebas de integración usan `#[sqlx::test]`: cada test recibe su propia base de datos con las migraciones aplicadas.
 
