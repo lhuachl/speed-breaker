@@ -55,6 +55,7 @@ Una rama se fusiona en `develop` solo si:
 
 - Los handlers HTTP solo interpretan la petición, llaman a un caso de uso y devuelven la respuesta.
 - Todo recurso de negocio cuelga de un workspace. El `workspace_id` sale siempre de `WorkspaceCtx`.
-- Los módulos no leen tablas de otros módulos. Colaboran a través de la capa `application` del otro módulo.
+- Los módulos no leen tablas de otros módulos. Colaboran a través de la capa `application` del otro módulo. `tests/architecture.rs` lo comprueba: el dueño de una tabla es el módulo que da nombre a la migración que la crea (`<timestamp>_<módulo>[_detalle].sql`).
+- Las operaciones que crean movimientos de dinero respetan `Idempotency-Key` (ADR 0009).
 - Ningún secreto en claro en la base de datos, en los logs ni en el repositorio.
 - Los errores siempre usan el esquema `{"error": {code, message, details, request_id}}`.

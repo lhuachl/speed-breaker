@@ -10,3 +10,4 @@
 | [0006](0006-auth-and-tokens.md) | Autenticación, sesiones y API keys | aceptado |
 | [0007](0007-single-server-deployment.md) | Despliegue en un solo servidor con Docker en OCI | aceptado |
 | [0008](0008-observability-sentry.md) | Observabilidad con tracing y Sentry | aceptado |
+| [0009](0009-idempotency-keys.md) | Idempotency-Key en operaciones que no deben repetirse | aceptado |
