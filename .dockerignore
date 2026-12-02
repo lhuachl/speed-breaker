@@ -1,0 +1,11 @@
+target/
+.git/
+.env
+reports/
+graphify-out/
+docs/
+deploy/
+infra/
+scripts/
+tests/
+*.log
