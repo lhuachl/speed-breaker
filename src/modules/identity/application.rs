@@ -1,0 +1,756 @@
+//! Casos de uso de identidad y tenancy. Aquí viven las reglas de autorización
+//! entre miembros: quién puede asignar qué rol, rotación de sesiones y
+//! aceptación de invitaciones.
+
+use std::sync::OnceLock;
+
+use chrono::{DateTime, Duration, Utc};
+use serde::Serialize;
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::config::AuthConfig;
+use crate::modules::identity::domain::{
+    GoogleLink, Role, assignable, decide_google_link, normalize_email, validate_api_key_name,
+    validate_display_name, validate_password, validate_timezone, validate_workspace_name,
+};
+use crate::modules::identity::repository::{self as repo, UserRow, is_unique_violation};
+use crate::modules::identity::tokens::{
+    hash_password, hash_token, issue_access_token, new_api_key, new_invitation_token,
+    new_refresh_token, verify_password,
+};
+use crate::shared::errors::AppError;
+use crate::shared::ids::new_id;
+
+const INVITATION_TTL_DAYS: i64 = 7;
+const DISPLAY_NAME_MAX: usize = 80;
+
+// ------------------------------------------------------------------ vistas
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct UserView {
+    pub id: Uuid,
+    pub email: String,
+    pub display_name: String,
+    pub timezone: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TokenPair {
+    pub access_token: String,
+    pub refresh_token: String,
+    /// Segundos de vida del access token.
+    pub expires_in: i64,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AuthOutcome {
+    pub user: UserView,
+    pub tokens: TokenPair,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct WorkspaceView {
+    pub id: Uuid,
+    pub name: String,
+    /// `personal` o `shared`.
+    pub kind: String,
+    /// Rol del usuario que consulta.
+    pub role: Option<Role>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MemberView {
+    pub user_id: Uuid,
+    pub email: String,
+    pub display_name: String,
+    pub role: Role,
+    pub joined_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct InvitationView {
+    pub id: Uuid,
+    pub email: String,
+    pub role: Role,
+    /// `pending`, `accepted`, `revoked` o `expired`.
+    pub status: &'static str,
+    pub expires_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct CreatedInvitation {
+    pub invitation: InvitationView,
+    /// Se muestra una sola vez. Solo se guarda su hash.
+    pub token: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ApiKeyView {
+    pub id: Uuid,
+    pub name: String,
+    pub role: Role,
+    /// Identificador público de la clave (parte visible del token).
+    pub prefix: String,
+    pub created_at: DateTime<Utc>,
+    pub last_used_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct CreatedApiKey {
+    pub key: ApiKeyView,
+    /// Token completo. Se muestra una sola vez.
+    pub token: String,
+}
+
+fn user_view(row: UserRow) -> UserView {
+    UserView {
+        id: row.id,
+        email: row.email,
+        display_name: row.display_name,
+        timezone: row.timezone,
+        created_at: row.created_at,
+    }
+}
+
+fn parse_role(raw: &str) -> Result<Role, AppError> {
+    Role::parse(raw)
+        .ok_or_else(|| AppError::internal(std::io::Error::other("unknown role in database")))
+}
+
+fn unique_conflict(err: sqlx::Error, message: &str) -> AppError {
+    if is_unique_violation(&err) {
+        AppError::Conflict {
+            message: message.to_owned(),
+        }
+    } else {
+        AppError::from(err)
+    }
+}
+
+// --------------------------------------------------------- sesiones y tokens
+
+/// Abre una sesión nueva (familia propia) y devuelve el par de tokens.
+async fn open_session(
+    exec: impl PgExecutor<'_>,
+    auth: &AuthConfig,
+    user_id: Uuid,
+) -> Result<TokenPair, AppError> {
+    open_session_in_family(exec, auth, user_id, new_id()).await
+}
+
+async fn open_session_in_family(
+    exec: impl PgExecutor<'_>,
+    auth: &AuthConfig,
+    user_id: Uuid,
+    family_id: Uuid,
+) -> Result<TokenPair, AppError> {
+    let session_id = new_id();
+    let refresh_token = new_refresh_token();
+    let now = Utc::now();
+    let refresh_expires = now + Duration::seconds(auth.refresh_ttl_seconds);
+
+    repo::insert_session(
+        exec,
+        session_id,
+        user_id,
+        family_id,
+        &hash_token(&refresh_token),
+        refresh_expires,
+    )
+    .await?;
+
+    let access_token = issue_access_token(
+        &auth.jwt_secret,
+        user_id,
+        session_id,
+        auth.access_ttl_seconds,
+        now.timestamp(),
+    )?;
+    Ok(TokenPair {
+        access_token,
+        refresh_token,
+        expires_in: auth.access_ttl_seconds,
+    })
+}
+
+/// Hash de contraseña en un hilo bloqueante: argon2 es costoso en CPU.
+async fn hash_password_blocking(password: String) -> Result<String, AppError> {
+    tokio::task::spawn_blocking(move || hash_password(&password))
+        .await
+        .map_err(AppError::internal)?
+}
+
+async fn verify_password_blocking(password: String, stored_hash: String) -> bool {
+    tokio::task::spawn_blocking(move || verify_password(&password, &stored_hash))
+        .await
+        .unwrap_or(false)
+}
+
+/// Hash válido usado cuando el email no existe, para que el tiempo de respuesta
+/// no revele si una cuenta existe.
+fn dummy_hash() -> &'static str {
+    static DUMMY: OnceLock<String> = OnceLock::new();
+    DUMMY.get_or_init(|| hash_password("timing-equalization-only").unwrap_or_default())
+}
+
+/// Crea usuario y su workspace personal (rol owner) en la misma transacción.
+async fn create_user_with_personal_workspace(
+    tx: &mut Transaction<'_, Postgres>,
+    email: &str,
+    display_name: &str,
+    password_hash: Option<&str>,
+) -> Result<Uuid, AppError> {
+    let user_id = new_id();
+    repo::insert_user(&mut **tx, user_id, email, display_name, password_hash)
+        .await
+        .map_err(|err| unique_conflict(err, "email is already registered"))?;
+
+    let workspace_id = new_id();
+    repo::insert_workspace(&mut **tx, workspace_id, "Personal", "personal", user_id).await?;
+    repo::insert_member(&mut **tx, workspace_id, user_id, Role::Owner.as_str()).await?;
+    Ok(user_id)
+}
+
+// ----------------------------------------------------------- autenticación
+
+pub async fn register(
+    db: &PgPool,
+    auth: &AuthConfig,
+    email_raw: &str,
+    password: &str,
+    display_name_raw: &str,
+) -> Result<AuthOutcome, AppError> {
+    let email = normalize_email(email_raw)?;
+    validate_password(password)?;
+    let display_name = validate_display_name(display_name_raw)?;
+
+    let password_hash = hash_password_blocking(password.to_owned()).await?;
+
+    let mut tx = db.begin().await?;
+    let user_id =
+        create_user_with_personal_workspace(&mut tx, &email, &display_name, Some(&password_hash))
+            .await?;
+    let tokens = open_session(&mut *tx, auth, user_id).await?;
+    let user = repo::find_user(&mut *tx, user_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    tx.commit().await?;
+
+    Ok(AuthOutcome {
+        user: user_view(user),
+        tokens,
+    })
+}
+
+pub async fn login(
+    db: &PgPool,
+    auth: &AuthConfig,
+    email_raw: &str,
+    password: &str,
+) -> Result<AuthOutcome, AppError> {
+    // Un email mal formado nunca existe: se responde igual que una credencial incorrecta.
+    let email = normalize_email(email_raw).map_err(|_| AppError::Unauthenticated)?;
+    let user = repo::find_user_by_email(db, &email).await?;
+
+    let stored = user
+        .as_ref()
+        .and_then(|u| u.password_hash.clone())
+        .unwrap_or_else(|| dummy_hash().to_owned());
+    let password_ok = verify_password_blocking(password.to_owned(), stored).await;
+
+    let user = match user {
+        Some(row) if row.password_hash.is_some() && password_ok => row,
+        _ => return Err(AppError::Unauthenticated),
+    };
+
+    let tokens = open_session(db, auth, user.id).await?;
+    Ok(AuthOutcome {
+        user: user_view(user),
+        tokens,
+    })
+}
+
+/// Rota el refresh token. Un token ya rotado indica reuso (posible robo): se
+/// revoca toda la familia y el cliente debe volver a autenticarse.
+pub async fn refresh(
+    db: &PgPool,
+    auth: &AuthConfig,
+    refresh_token: &str,
+) -> Result<TokenPair, AppError> {
+    let hash = hash_token(refresh_token);
+    let mut tx = db.begin().await?;
+
+    if let Some(session) = repo::rotate_session(&mut *tx, &hash).await? {
+        let tokens =
+            open_session_in_family(&mut *tx, auth, session.user_id, session.family_id).await?;
+        tx.commit().await?;
+        return Ok(tokens);
+    }
+
+    if let Some(existing) = repo::find_session_by_hash(&mut *tx, &hash)
+        .await?
+        .filter(|session| session.rotated_at.is_some())
+    {
+        repo::revoke_family(&mut *tx, existing.family_id).await?;
+    }
+    tx.commit().await?;
+    Err(AppError::Unauthenticated)
+}
+
+/// Revoca la sesión asociada al refresh token. Idempotente: no revela si existía.
+pub async fn logout(db: &PgPool, refresh_token: &str) -> Result<(), AppError> {
+    repo::revoke_session_by_hash(db, &hash_token(refresh_token)).await?;
+    Ok(())
+}
+
+/// `true` si la sesión del access token sigue viva. Permite invalidar tokens al cerrar sesión.
+pub async fn session_is_active(
+    db: &PgPool,
+    user_id: Uuid,
+    session_id: Uuid,
+) -> Result<bool, AppError> {
+    Ok(repo::session_is_active(db, session_id, user_id).await?)
+}
+
+// ------------------------------------------------------------- Google OAuth
+
+#[derive(Debug, Clone)]
+pub struct GoogleIdentity {
+    pub subject: String,
+    pub email: String,
+    pub email_verified: bool,
+    pub name: Option<String>,
+}
+
+/// Inicia o enlaza sesión con una identidad de Google aplicando la regla de
+/// `decide_google_link`. Nunca enlaza por un email no verificado.
+pub async fn sign_in_with_google(
+    db: &PgPool,
+    auth: &AuthConfig,
+    identity: GoogleIdentity,
+) -> Result<AuthOutcome, AppError> {
+    let email = normalize_email(&identity.email)?;
+    let mut tx = db.begin().await?;
+
+    let identity_user = repo::find_identity_user(&mut *tx, "google", &identity.subject).await?;
+    let email_user = repo::find_user_by_email(&mut *tx, &email).await?;
+
+    let user_id = match decide_google_link(
+        identity_user.is_some(),
+        email_user.is_some(),
+        identity.email_verified,
+    ) {
+        GoogleLink::SignIn => identity_user.ok_or(AppError::Unauthenticated)?,
+        GoogleLink::RejectUnverifiedEmail => {
+            return Err(AppError::Forbidden);
+        }
+        GoogleLink::LinkExistingUser => {
+            let user = email_user.ok_or(AppError::Unauthenticated)?;
+            repo::insert_identity(
+                &mut *tx,
+                new_id(),
+                user.id,
+                "google",
+                &identity.subject,
+                &email,
+            )
+            .await?;
+            user.id
+        }
+        GoogleLink::CreateUser => {
+            let display_name = google_display_name(identity.name.as_deref(), &email);
+            let user_id =
+                create_user_with_personal_workspace(&mut tx, &email, &display_name, None).await?;
+            repo::insert_identity(
+                &mut *tx,
+                new_id(),
+                user_id,
+                "google",
+                &identity.subject,
+                &email,
+            )
+            .await?;
+            user_id
+        }
+    };
+
+    let tokens = open_session(&mut *tx, auth, user_id).await?;
+    let user = repo::find_user(&mut *tx, user_id)
+        .await?
+        .ok_or(AppError::Unauthenticated)?;
+    tx.commit().await?;
+
+    Ok(AuthOutcome {
+        user: user_view(user),
+        tokens,
+    })
+}
+
+fn google_display_name(name: Option<&str>, email: &str) -> String {
+    let candidate = name
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| email.split('@').next().unwrap_or("usuario").to_owned());
+    candidate.chars().take(DISPLAY_NAME_MAX).collect()
+}
+
+// ------------------------------------------------------------------ usuario
+
+pub async fn get_me(db: &PgPool, user_id: Uuid) -> Result<UserView, AppError> {
+    let user = repo::find_user(db, user_id)
+        .await?
+        .ok_or(AppError::Unauthenticated)?;
+    Ok(user_view(user))
+}
+
+pub async fn update_me(
+    db: &PgPool,
+    user_id: Uuid,
+    display_name: Option<&str>,
+    timezone: Option<&str>,
+) -> Result<UserView, AppError> {
+    let display_name = display_name.map(validate_display_name).transpose()?;
+    let timezone = timezone.map(validate_timezone).transpose()?;
+    let user = repo::update_user(db, user_id, display_name.as_deref(), timezone.as_deref())
+        .await?
+        .ok_or(AppError::Unauthenticated)?;
+    Ok(user_view(user))
+}
+
+// --------------------------------------------------------------- workspaces
+
+pub async fn list_workspaces(db: &PgPool, user_id: Uuid) -> Result<Vec<WorkspaceView>, AppError> {
+    let rows = repo::list_user_workspaces(db, user_id).await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(WorkspaceView {
+                id: row.id,
+                name: row.name,
+                kind: row.kind,
+                role: Some(parse_role(&row.role)?),
+                created_at: row.created_at,
+            })
+        })
+        .collect()
+}
+
+pub async fn create_shared_workspace(
+    db: &PgPool,
+    user_id: Uuid,
+    name_raw: &str,
+) -> Result<WorkspaceView, AppError> {
+    let name = validate_workspace_name(name_raw)?;
+    let workspace_id = new_id();
+    let mut tx = db.begin().await?;
+    repo::insert_workspace(&mut *tx, workspace_id, &name, "shared", user_id).await?;
+    repo::insert_member(&mut *tx, workspace_id, user_id, Role::Owner.as_str()).await?;
+    let row = repo::find_workspace(&mut *tx, workspace_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    tx.commit().await?;
+    Ok(WorkspaceView {
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        role: Some(Role::Owner),
+        created_at: row.created_at,
+    })
+}
+
+pub async fn get_workspace(
+    db: &PgPool,
+    workspace_id: Uuid,
+    role: Role,
+) -> Result<WorkspaceView, AppError> {
+    let row = repo::find_workspace(db, workspace_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(WorkspaceView {
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        role: Some(role),
+        created_at: row.created_at,
+    })
+}
+
+pub async fn rename_workspace(
+    db: &PgPool,
+    workspace_id: Uuid,
+    role: Role,
+    name_raw: &str,
+) -> Result<WorkspaceView, AppError> {
+    let name = validate_workspace_name(name_raw)?;
+    let row = repo::update_workspace_name(db, workspace_id, &name)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(WorkspaceView {
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        role: Some(role),
+        created_at: row.created_at,
+    })
+}
+
+// ------------------------------------------------------------------ miembros
+
+pub async fn list_members(db: &PgPool, workspace_id: Uuid) -> Result<Vec<MemberView>, AppError> {
+    repo::list_members(db, workspace_id)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(MemberView {
+                user_id: row.user_id,
+                email: row.email,
+                display_name: row.display_name,
+                role: parse_role(&row.role)?,
+                joined_at: row.joined_at,
+            })
+        })
+        .collect()
+}
+
+/// Rol actual de un miembro objetivo. Un objetivo que no es miembro es `NotFound`.
+async fn target_role(db: &PgPool, workspace_id: Uuid, target: Uuid) -> Result<Role, AppError> {
+    let raw = repo::membership_role(db, workspace_id, target)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    parse_role(&raw)
+}
+
+/// Reglas de jerarquía: nadie modifica a un owner, nadie toca a alguien por encima
+/// de su propio rol y nadie concede un rol superior al suyo.
+pub async fn change_member_role(
+    db: &PgPool,
+    actor_role: Role,
+    workspace_id: Uuid,
+    target: Uuid,
+    new_role: Role,
+) -> Result<(), AppError> {
+    let new_role = assignable(new_role)?;
+    let current = target_role(db, workspace_id, target).await?;
+    if current == Role::Owner || current > actor_role || new_role > actor_role {
+        return Err(AppError::Forbidden);
+    }
+    repo::update_member_role(db, workspace_id, target, new_role.as_str()).await?;
+    Ok(())
+}
+
+pub async fn remove_member(
+    db: &PgPool,
+    actor_role: Role,
+    workspace_id: Uuid,
+    target: Uuid,
+) -> Result<(), AppError> {
+    let current = target_role(db, workspace_id, target).await?;
+    if current == Role::Owner || current > actor_role {
+        return Err(AppError::Forbidden);
+    }
+    repo::delete_member(db, workspace_id, target).await?;
+    Ok(())
+}
+
+// --------------------------------------------------------------- invitaciones
+
+fn invitation_status(row: &repo::InvitationRow, now: DateTime<Utc>) -> &'static str {
+    if row.accepted_at.is_some() {
+        "accepted"
+    } else if row.revoked_at.is_some() {
+        "revoked"
+    } else if row.expires_at <= now {
+        "expired"
+    } else {
+        "pending"
+    }
+}
+
+fn invitation_view(
+    row: &repo::InvitationRow,
+    now: DateTime<Utc>,
+) -> Result<InvitationView, AppError> {
+    Ok(InvitationView {
+        id: row.id,
+        email: row.email.clone(),
+        role: parse_role(&row.role)?,
+        status: invitation_status(row, now),
+        expires_at: row.expires_at,
+        created_at: row.created_at,
+    })
+}
+
+pub async fn create_invitation(
+    db: &PgPool,
+    actor_role: Role,
+    workspace_id: Uuid,
+    invited_by: Uuid,
+    email_raw: &str,
+    role: Role,
+) -> Result<CreatedInvitation, AppError> {
+    let email = normalize_email(email_raw)?;
+    let role = assignable(role)?;
+    if role > actor_role {
+        return Err(AppError::Forbidden);
+    }
+
+    let id = new_id();
+    let token = new_invitation_token();
+    let expires_at = Utc::now() + Duration::days(INVITATION_TTL_DAYS);
+    repo::insert_invitation(
+        db,
+        id,
+        workspace_id,
+        &email,
+        role.as_str(),
+        &hash_token(&token),
+        invited_by,
+        expires_at,
+    )
+    .await?;
+
+    let now = Utc::now();
+    let row = repo::list_invitations(db, workspace_id)
+        .await?
+        .into_iter()
+        .find(|r| r.id == id)
+        .ok_or(AppError::NotFound)?;
+    Ok(CreatedInvitation {
+        invitation: invitation_view(&row, now)?,
+        token,
+    })
+}
+
+pub async fn list_invitations(
+    db: &PgPool,
+    workspace_id: Uuid,
+) -> Result<Vec<InvitationView>, AppError> {
+    let now = Utc::now();
+    repo::list_invitations(db, workspace_id)
+        .await?
+        .iter()
+        .map(|row| invitation_view(row, now))
+        .collect()
+}
+
+pub async fn revoke_invitation(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<(), AppError> {
+    match repo::revoke_invitation(db, workspace_id, id).await? {
+        0 => Err(AppError::NotFound),
+        _ => Ok(()),
+    }
+}
+
+/// Acepta una invitación. Solo la acepta el usuario cuyo email coincide con el invitado.
+pub async fn accept_invitation(
+    db: &PgPool,
+    user_id: Uuid,
+    token: &str,
+) -> Result<WorkspaceView, AppError> {
+    let user = repo::find_user(db, user_id)
+        .await?
+        .ok_or(AppError::Unauthenticated)?;
+    let invitation = repo::find_invitation_by_hash(db, &hash_token(token))
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    if invitation.email != user.email {
+        return Err(AppError::Forbidden);
+    }
+    let role = parse_role(&invitation.role)?;
+
+    let mut tx = db.begin().await?;
+    // Marcar primero: si dos aceptaciones compiten, solo una afecta una fila.
+    if repo::mark_invitation_accepted(&mut *tx, invitation.id).await? == 0 {
+        return Err(AppError::Conflict {
+            message: "invitation is no longer valid".to_owned(),
+        });
+    }
+    repo::insert_member(&mut *tx, invitation.workspace_id, user_id, role.as_str())
+        .await
+        .map_err(|err| unique_conflict(err, "you are already a member of this workspace"))?;
+    let row = repo::find_workspace(&mut *tx, invitation.workspace_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    tx.commit().await?;
+
+    Ok(WorkspaceView {
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        role: Some(role),
+        created_at: row.created_at,
+    })
+}
+
+// ------------------------------------------------------------------ API keys
+
+fn api_key_view(row: repo::ApiKeyRow) -> Result<ApiKeyView, AppError> {
+    Ok(ApiKeyView {
+        id: row.id,
+        name: row.name,
+        role: parse_role(&row.role)?,
+        prefix: row.lookup_prefix,
+        created_at: row.created_at,
+        last_used_at: row.last_used_at,
+        revoked_at: row.revoked_at,
+    })
+}
+
+pub async fn create_api_key(
+    db: &PgPool,
+    actor_role: Role,
+    workspace_id: Uuid,
+    created_by: Uuid,
+    name_raw: &str,
+    role: Role,
+) -> Result<CreatedApiKey, AppError> {
+    let name = validate_api_key_name(name_raw)?;
+    let role = assignable(role)?;
+    // Una clave nunca puede tener más privilegio que quien la crea.
+    if role > actor_role {
+        return Err(AppError::Forbidden);
+    }
+
+    let key = new_api_key();
+    let id = new_id();
+    repo::insert_api_key(
+        db,
+        id,
+        workspace_id,
+        &name,
+        role.as_str(),
+        &key.lookup_prefix,
+        &key.secret_hash,
+        created_by,
+    )
+    .await?;
+
+    let row = repo::find_api_key_by_prefix(db, &key.lookup_prefix)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(CreatedApiKey {
+        key: api_key_view(row)?,
+        token: key.token,
+    })
+}
+
+pub async fn list_api_keys(db: &PgPool, workspace_id: Uuid) -> Result<Vec<ApiKeyView>, AppError> {
+    repo::list_api_keys(db, workspace_id)
+        .await?
+        .into_iter()
+        .map(api_key_view)
+        .collect()
+}
+
+pub async fn revoke_api_key(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<(), AppError> {
+    match repo::revoke_api_key(db, workspace_id, id).await? {
+        0 => Err(AppError::NotFound),
+        _ => Ok(()),
+    }
+}

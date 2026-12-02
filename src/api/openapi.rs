@@ -1,0 +1,101 @@
+//! Contrato OpenAPI. Se genera desde el código con `utoipa` y se sirve como
+//! JSON en `/api/v1/openapi.json` y como documentación interactiva en `/docs` (Scalar).
+
+use axum::Json;
+use utoipa::{
+    Modify, OpenApi,
+    openapi::{
+        Components,
+        security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
+    },
+};
+
+use crate::modules::identity::application::{
+    ApiKeyView, AuthOutcome, CreatedApiKey, CreatedInvitation, InvitationView, MemberView,
+    TokenPair, UserView, WorkspaceView,
+};
+use crate::modules::identity::domain::Role;
+use crate::modules::identity::http as identity;
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Speed-Breaker API",
+        version = "1.0.0",
+        description = "API REST de Speed-Breaker. Las rutas de negocio viven bajo /api/v1/workspaces/{workspace_id}. Errores: {\"error\": {code, message, details, request_id}}."
+    ),
+    paths(
+        identity::register,
+        identity::login,
+        identity::refresh,
+        identity::logout,
+        identity::google_start,
+        identity::google_callback,
+        identity::get_me,
+        identity::update_me,
+        identity::list_workspaces,
+        identity::create_workspace,
+        identity::get_workspace,
+        identity::rename_workspace,
+        identity::list_members,
+        identity::change_member_role,
+        identity::remove_member,
+        identity::create_invitation,
+        identity::list_invitations,
+        identity::revoke_invitation,
+        identity::accept_invitation,
+        identity::list_api_keys,
+        identity::create_api_key,
+        identity::revoke_api_key,
+    ),
+    components(schemas(
+        identity::RegisterRequest,
+        identity::LoginRequest,
+        identity::RefreshRequest,
+        identity::UpdateMeRequest,
+        identity::NameRequest,
+        identity::ChangeRoleRequest,
+        identity::CreateInvitationRequest,
+        identity::AcceptInvitationRequest,
+        identity::CreateApiKeyRequest,
+        AuthOutcome,
+        TokenPair,
+        UserView,
+        WorkspaceView,
+        MemberView,
+        InvitationView,
+        CreatedInvitation,
+        ApiKeyView,
+        CreatedApiKey,
+        Role,
+    )),
+    modifiers(&BearerAuth),
+    tags(
+        (name = "identity", description = "Cuentas, sesiones y Google OAuth"),
+        (name = "workspaces", description = "Workspaces, miembros e invitaciones"),
+        (name = "api-keys", description = "Claves de API por workspace")
+    )
+)]
+pub struct ApiDoc;
+
+/// Declara el esquema de seguridad `bearer`: JWT de sesión o API key `sbk_...`.
+struct BearerAuth;
+
+impl Modify for BearerAuth {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Components::new);
+        components.add_security_scheme(
+            "bearer",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .bearer_format("JWT de sesión o API key (sbk_...)")
+                    .build(),
+            ),
+        );
+    }
+}
+
+pub async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
+    Json(ApiDoc::openapi())
+}

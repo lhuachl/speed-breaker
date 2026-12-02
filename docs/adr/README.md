@@ -1,0 +1,10 @@
+# Architecture Decision Records
+
+| ADR | Título | Estado |
+|---|---|---|
+| [0001](0001-workspace-in-path.md) | El workspace va en el path | aceptado |
+| [0002](0002-money-and-currencies.md) | Dinero y divisas | aceptado |
+| [0003](0003-double-entry-ledger.md) | Ledger de doble entrada | aceptado |
+| [0004](0004-jobs-in-postgres.md) | Cola de trabajos en PostgreSQL | aceptado |
+| [0005](0005-time-outside-ledger.md) | El tiempo no entra al ledger en el MVP | aceptado |
+| [0006](0006-auth-and-tokens.md) | Autenticación, sesiones y API keys | aceptado |

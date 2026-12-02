@@ -1,0 +1,4 @@
+//! Módulos de negocio. Cada uno es dueño de sus tablas y expone su API a través
+//! de su fachada. Los módulos no leen tablas ajenas.
+
+pub mod identity;
