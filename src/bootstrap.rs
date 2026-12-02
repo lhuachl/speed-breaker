@@ -4,13 +4,17 @@ use std::error::Error;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use chrono::Utc;
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::api::{routes::build_router, state::AppState};
 use crate::config::Config;
 use crate::infrastructure::database;
+use crate::infrastructure::jobs::{self, Worker};
 use crate::modules::identity::google::GoogleOauth;
+use crate::modules::identity::jobs as identity_jobs;
 
 pub type BootError = Box<dyn Error + Send + Sync>;
 
@@ -29,6 +33,15 @@ pub async fn run(config: Config) -> Result<(), BootError> {
     let pool = database::connect(&config.database_url, config.database_max_connections).await?;
     database::migrate(&pool).await?;
     tracing::info!("database migrations applied");
+
+    // Tareas periódicas: una sola pendiente por tipo gracias a la deduplicación.
+    jobs::schedule_once(&pool, identity_jobs::PURGE_EXPIRED, Utc::now()).await?;
+    let worker = Worker::new(pool.clone()).register(
+        identity_jobs::PURGE_EXPIRED,
+        identity_jobs::purge_expired_handler(),
+    );
+    let (stop_jobs, jobs_stop_signal) = watch::channel(false);
+    let worker_task = tokio::spawn(worker.run(jobs_stop_signal));
 
     let google = match config.auth.google.clone() {
         Some(google_config) => Some(Arc::new(GoogleOauth::new(google_config)?)),
@@ -51,6 +64,12 @@ pub async fn run(config: Config) -> Result<(), BootError> {
     )
     .with_graceful_shutdown(shutdown_signal())
     .await?;
+
+    // El worker termina el job en curso y se detiene.
+    let _ = stop_jobs.send(true);
+    if let Err(err) = worker_task.await {
+        tracing::warn!(error = %err, "job worker ended abnormally");
+    }
 
     tracing::info!("speed-breaker stopped");
     Ok(())

@@ -9,5 +9,6 @@ pub mod application;
 pub mod domain;
 pub mod google;
 pub mod http;
+pub mod jobs;
 pub mod repository;
 pub mod tokens;
