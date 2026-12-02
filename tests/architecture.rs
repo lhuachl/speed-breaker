@@ -131,6 +131,7 @@ fn shared_and_infrastructure_do_not_depend_on_business_modules() {
 
 /// Dueño de cada tabla según la migración que la crea.
 fn table_owners() -> BTreeMap<String, String> {
+    let modules = modules();
     let mut owners = BTreeMap::new();
     let mut migrations: Vec<PathBuf> = fs::read_dir(root().join("migrations"))
         .expect("migrations")
@@ -142,11 +143,7 @@ fn table_owners() -> BTreeMap<String, String> {
 
     for path in migrations {
         let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
-        let owner = stem
-            .split_once('_')
-            .map(|(_, rest)| rest.split('_').next().unwrap_or(rest))
-            .unwrap_or(&stem)
-            .to_owned();
+        let owner = migration_owner(&stem, &modules);
         let sql = fs::read_to_string(&path).unwrap().to_lowercase();
         for chunk in sql.split("create table").skip(1) {
             let name = chunk
@@ -163,6 +160,19 @@ fn table_owners() -> BTreeMap<String, String> {
         owners.insert((*table).to_owned(), (*owner).to_owned());
     }
     owners
+}
+
+/// `<timestamp>_<dueño>[_<detalle>]`: el dueño es el módulo más largo que encaja
+/// (así `time_tracking_entries` es de `time_tracking`) o, si no es un módulo, el
+/// primer segmento (`jobs`, `idempotency`).
+fn migration_owner(stem: &str, modules: &[String]) -> String {
+    let rest = stem.split_once('_').map_or(stem, |(_, rest)| rest);
+    modules
+        .iter()
+        .filter(|module| rest == module.as_str() || rest.starts_with(&format!("{module}_")))
+        .max_by_key(|module| module.len())
+        .cloned()
+        .unwrap_or_else(|| rest.split('_').next().unwrap_or(rest).to_owned())
 }
 
 fn references_table(sql_line: &str, table: &str) -> bool {
@@ -220,6 +230,16 @@ fn the_ownership_map_matches_the_migrations() {
         owners.get("currencies").map(String::as_str),
         Some("finance")
     );
+    let modules = vec!["identity".to_owned(), "time_tracking".to_owned()];
+    assert_eq!(
+        migration_owner("20261203000100_time_tracking_timers", &modules),
+        "time_tracking"
+    );
+    assert_eq!(
+        migration_owner("20261123000100_identity", &modules),
+        "identity"
+    );
+    assert_eq!(migration_owner("20261202000100_jobs", &modules), "jobs");
     assert!(references_table("SELECT 1 FROM users u", "users"));
     assert!(references_table("  JOIN workspaces w ON", "workspaces"));
     assert!(!references_table("SELECT users_count FROM stats", "users"));
