@@ -16,6 +16,7 @@ use speed_breaker::{
     config::{AuthConfig, RateLimitConfig},
     infrastructure::jobs::{Outcome, Worker},
     infrastructure::mail::{Mailer, OutgoingEmail},
+    integration::link_targets,
     modules::identity::jobs as identity_jobs,
 };
 use sqlx::PgPool;
@@ -32,8 +33,9 @@ pub fn test_auth() -> AuthConfig {
     }
 }
 
-/// Router real con los límites por defecto. Cada llamada crea un estado nuevo,
-/// así que los contadores de rate limiting no se comparten entre clientes.
+/// Router real con los límites por defecto y el registro completo de entidades
+/// enlazables (como en producción). Cada llamada crea un estado nuevo, así que
+/// los contadores de rate limiting no se comparten entre clientes.
 pub fn app(db: PgPool) -> Router {
     app_with_limits(db, RateLimitConfig::default())
 }
@@ -45,12 +47,19 @@ pub const TEST_BASE_URL: &str = "http://speed-breaker.test";
 pub fn app_with_limits(db: PgPool, limits: RateLimitConfig) -> Router {
     // Con correo habilitado: los correos de las peticiones HTTP no se envían aquí,
     // sino cuando la prueba procesa la cola con `deliver_invitation_emails`.
-    build_router(AppState::new(db, test_auth(), &limits).with_mailer(Mailer::memory().0))
+    build_router(
+        AppState::new(db, test_auth(), &limits)
+            .with_mailer(Mailer::memory().0)
+            .with_link_targets(link_targets()),
+    )
 }
 
 /// Router sin correo configurado.
 pub fn app_without_mail(db: PgPool) -> Router {
-    build_router(AppState::new(db, test_auth(), &RateLimitConfig::default()))
+    build_router(
+        AppState::new(db, test_auth(), &RateLimitConfig::default())
+            .with_link_targets(link_targets()),
+    )
 }
 
 /// Procesa los envíos de invitación pendientes y devuelve los correos enviados.
