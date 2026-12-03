@@ -16,6 +16,12 @@ use crate::modules::identity::application::{
 };
 use crate::modules::identity::domain::Role;
 use crate::modules::identity::http as identity;
+use crate::modules::pages::application::{
+    BacklinkView, BlockBatchInput, BlockOperation, BlockTreeView, BlockView, CreateLinkInput,
+    CreatePageInput, EntityRef, LinkView, PageView, SearchHit, SearchResults, UpdatePageInput,
+};
+use crate::modules::pages::domain::blocks::BlockType;
+use crate::modules::pages::http as pages;
 use crate::modules::projects::application::{
     CreateProject, CreateTask, HourlyRate, ProjectView, TaskView, UpdateProject, UpdateTask,
 };
@@ -77,6 +83,19 @@ use crate::modules::time_tracking::http as time;
         time::update_entry,
         time::delete_entry,
         time::get_summary,
+        pages::list_pages,
+        pages::create_page,
+        pages::get_page,
+        pages::update_page,
+        pages::delete_page,
+        pages::restore_page,
+        pages::list_children,
+        pages::get_blocks,
+        pages::patch_blocks,
+        pages::list_backlinks,
+        pages::create_link,
+        pages::delete_link,
+        pages::search,
     ),
     components(schemas(
         identity::RegisterRequest,
@@ -115,6 +134,20 @@ use crate::modules::time_tracking::http as time;
         TimeSummary,
         ProjectTotalView,
         DayTotalView,
+        PageView,
+        CreatePageInput,
+        UpdatePageInput,
+        EntityRef,
+        BlockType,
+        BlockView,
+        BlockTreeView,
+        BlockOperation,
+        BlockBatchInput,
+        LinkView,
+        CreateLinkInput,
+        BacklinkView,
+        SearchHit,
+        SearchResults,
     )),
     modifiers(&BearerAuth),
     tags(
@@ -122,7 +155,8 @@ use crate::modules::time_tracking::http as time;
         (name = "workspaces", description = "Workspaces, miembros e invitaciones"),
         (name = "api-keys", description = "Claves de API por workspace"),
         (name = "projects", description = "Proyectos, tareas y subtareas"),
-        (name = "time", description = "Temporizador, entradas de tiempo y resumen de horas")
+        (name = "time", description = "Temporizador, entradas de tiempo y resumen de horas"),
+        (name = "pages", description = "Páginas, bloques, enlaces, backlinks y búsqueda")
     )
 )]
 /// Documento OpenAPI de la API, generado con `utoipa`.

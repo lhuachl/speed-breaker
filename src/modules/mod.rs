@@ -2,5 +2,6 @@
 //! de su fachada. Los módulos no leen tablas ajenas.
 
 pub mod identity;
+pub mod pages;
 pub mod projects;
 pub mod time_tracking;
