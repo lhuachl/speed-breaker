@@ -13,13 +13,28 @@ Life OS al estilo Notion, centrado en productividad y finanzas. Es un **monolito
 | 0 | Andamiaje, ADRs | hecho |
 | 1 | Foundation: errores, request_id, salud, OpenAPI | hecho |
 | 2 | Identity & tenancy: cuentas, sesiones, roles, invitaciones, API keys | hecho, con pendientes abajo |
-| 3 | Finance: ledger, cuentas, transferencias, cashflow | pendiente |
+| 3 | Finance: ledger, cuentas, transferencias, cambios de divisa, presupuestos, cashflow, patrimonio | hecho |
 | 4 | Productividad: proyectos, tiempo, páginas tipo Notion | pendiente |
 | 5–7 | Inversiones, metas, analytics, intelligence, UI | pendiente |
 
 **To-do conocidos**
 
 - **Google OAuth:** el flujo OIDC existe en el código, pero nunca se probó contra Google y no forma parte de la primera versión. Sin `GOOGLE_CLIENT_ID` sus rutas responden 503.
+
+## Endpoints de Finance
+
+Bajo `/api/v1/workspaces/{workspace_id}/finance` (lectura: viewer; escritura: editor). Los `POST` que mueven dinero aceptan `Idempotency-Key`.
+
+| Recurso | Rutas |
+|---|---|
+| Divisas | `GET/POST /currencies` (globales + propias del workspace) |
+| Tipos de cambio | `GET/POST /exchange-rates` |
+| Cuentas | `GET/POST /accounts`, `GET/PATCH/DELETE /accounts/{id}` (con movimientos: archivar, no borrar) |
+| Categorías | `GET/POST /categories`, `GET/PATCH/DELETE /categories/{id}` |
+| Transacciones | `GET/POST /transactions` (ingreso o gasto), `GET/PATCH /transactions/{id}` (solo metadatos), `POST /transactions/{id}/reverse` |
+| Transferencias y cambios | `POST /transfers` (misma divisa), `POST /exchanges` (con `fx_rate`) |
+| Presupuestos | `GET/POST /budgets`, `GET/PATCH/DELETE /budgets/{id}`, `GET /budgets/{id}/status` |
+| Informes | `GET /cashflow`, `GET /net-worth` (`?target=` convierte solo con tipos registrados) |
 
 ## Stack
 
