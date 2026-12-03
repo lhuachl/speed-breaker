@@ -2,3 +2,4 @@
 //! de su fachada. Los módulos no leen tablas ajenas.
 
 pub mod identity;
+pub mod pages;
