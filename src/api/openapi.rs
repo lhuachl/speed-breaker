@@ -16,6 +16,16 @@ use crate::modules::identity::application::{
 };
 use crate::modules::identity::domain::Role;
 use crate::modules::identity::http as identity;
+use crate::modules::projects::application::{
+    CreateProject, CreateTask, HourlyRate, ProjectView, TaskView, UpdateProject, UpdateTask,
+};
+use crate::modules::projects::domain::{ProjectStatus, TaskPriority, TaskStatus};
+use crate::modules::projects::http as projects;
+use crate::modules::time_tracking::application::{
+    CreateEntry, DayTotalView, ProjectTotalView, StartTimer, TimeEntryView, TimeSummary,
+    TimerState, UpdateEntry,
+};
+use crate::modules::time_tracking::http as time;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -47,6 +57,26 @@ use crate::modules::identity::http as identity;
         identity::list_api_keys,
         identity::create_api_key,
         identity::revoke_api_key,
+        projects::list_projects,
+        projects::create_project,
+        projects::get_project,
+        projects::update_project,
+        projects::delete_project,
+        projects::list_tasks,
+        projects::create_task,
+        projects::get_task,
+        projects::update_task,
+        projects::delete_task,
+        projects::list_subtasks,
+        time::get_timer,
+        time::start_timer,
+        time::stop_timer,
+        time::list_entries,
+        time::create_entry,
+        time::get_entry,
+        time::update_entry,
+        time::delete_entry,
+        time::get_summary,
     ),
     components(schemas(
         identity::RegisterRequest,
@@ -67,12 +97,32 @@ use crate::modules::identity::http as identity;
         ApiKeyView,
         CreatedApiKey,
         Role,
+        CreateProject,
+        UpdateProject,
+        CreateTask,
+        UpdateTask,
+        HourlyRate,
+        ProjectView,
+        TaskView,
+        ProjectStatus,
+        TaskStatus,
+        TaskPriority,
+        StartTimer,
+        CreateEntry,
+        UpdateEntry,
+        TimeEntryView,
+        TimerState,
+        TimeSummary,
+        ProjectTotalView,
+        DayTotalView,
     )),
     modifiers(&BearerAuth),
     tags(
         (name = "identity", description = "Cuentas, sesiones y Google OAuth"),
         (name = "workspaces", description = "Workspaces, miembros e invitaciones"),
-        (name = "api-keys", description = "Claves de API por workspace")
+        (name = "api-keys", description = "Claves de API por workspace"),
+        (name = "projects", description = "Proyectos, tareas y subtareas"),
+        (name = "time", description = "Temporizador, entradas de tiempo y resumen de horas")
     )
 )]
 /// Documento OpenAPI de la API, generado con `utoipa`.

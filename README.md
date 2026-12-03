@@ -14,12 +14,26 @@ Life OS al estilo Notion, centrado en productividad y finanzas. Es un **monolito
 | 1 | Foundation: errores, request_id, salud, OpenAPI | hecho |
 | 2 | Identity & tenancy: cuentas, sesiones, roles, invitaciones, API keys | hecho, con pendientes abajo |
 | 3 | Finance: ledger, cuentas, transferencias, cashflow | pendiente |
-| 4 | Productividad: proyectos, tiempo, páginas tipo Notion | pendiente |
+| 4 | Productividad: proyectos y tareas, registro de tiempo | proyectos y tiempo hechos; páginas tipo Notion pendientes |
 | 5–7 | Inversiones, metas, analytics, intelligence, UI | pendiente |
 
 **To-do conocidos**
 
 - **Google OAuth:** el flujo OIDC existe en el código, pero nunca se probó contra Google y no forma parte de la primera versión. Sin `GOOGLE_CLIENT_ID` sus rutas responden 503.
+
+## Endpoints de negocio
+
+Todos cuelgan de `/api/v1/workspaces/{workspace_id}` (ADR 0001). Leer exige `viewer` y escribir, `editor`. El contrato completo está en `/docs`.
+
+| Recurso | Rutas |
+|---|---|
+| Proyectos | `GET, POST /projects` · `GET, PATCH, DELETE /projects/{id}` (borrar exige `admin`) |
+| Tareas | `GET, POST /projects/{id}/tasks` · `GET, PATCH, DELETE /tasks/{id}` · `GET /tasks/{id}/subtasks` |
+| Temporizador | `GET /time/timer` · `POST /time/timer/start` · `POST /time/timer/stop`. Un solo temporizador en marcha por usuario; las API keys no tienen temporizador. |
+| Entradas de tiempo | `GET, POST /time/entries` · `GET, PATCH, DELETE /time/entries/{id}`. Cada miembro ve las suyas; `admin`, las de todos. |
+| Resumen de horas | `GET /time/summary?from=&to=`: horas por proyecto y por día (UTC) |
+
+Los listados se paginan por cursor (`limit`, `cursor`), aceptan filtros como parámetros de consulta y ordenan con `sort` (`-campo` para descendente).
 
 ## Stack
 

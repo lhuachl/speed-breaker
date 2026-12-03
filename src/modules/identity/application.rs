@@ -13,8 +13,11 @@ use uuid::Uuid;
 use crate::config::AuthConfig;
 use crate::infrastructure::jobs::{self, NewJob};
 use crate::infrastructure::mail::OutgoingEmail;
+/// Rol de workspace, reexportado para que otros módulos lo usen a través de la fachada.
+pub use crate::modules::identity::domain::Role;
+
 use crate::modules::identity::domain::{
-    GoogleLink, Role, assignable, decide_google_link, normalize_email, validate_api_key_name,
+    GoogleLink, assignable, decide_google_link, normalize_email, validate_api_key_name,
     validate_display_name, validate_password, validate_timezone, validate_workspace_name,
 };
 use crate::modules::identity::repository::{self as repo, UserRow, is_unique_violation};
@@ -584,6 +587,14 @@ pub async fn list_members(
         })
         .collect::<Result<Vec<_>, AppError>>()?;
     Ok(Page { data, next_cursor })
+}
+
+/// `true` si `user_id` es miembro de `workspace_id`, con cualquier rol. Fachada de
+/// solo lectura para otros módulos (por ejemplo, validar el responsable de una tarea).
+pub async fn is_member(db: &PgPool, workspace_id: Uuid, user_id: Uuid) -> Result<bool, AppError> {
+    Ok(repo::membership_role(db, workspace_id, user_id)
+        .await?
+        .is_some())
 }
 
 /// Rol actual de un miembro objetivo. Un objetivo que no es miembro es `NotFound`.
