@@ -1382,20 +1382,21 @@ pub async fn record_exchange(
     let to_amount =
         exchange_target_amount(from_amount, fx_rate, currencies.scale(to_currency.as_str()))?;
 
-    let from_conversion = repo::system_account(
-        &mut tx,
-        workspace_id,
-        LedgerKind::Conversion.as_str(),
-        from_currency.as_str(),
-    )
-    .await?;
-    let to_conversion = repo::system_account(
-        &mut tx,
-        workspace_id,
-        LedgerKind::Conversion.as_str(),
-        to_currency.as_str(),
-    )
-    .await?;
+    // Las cuentas puente se obtienen (y quizá se crean) en orden de divisa: dos
+    // cambios simultáneos en sentidos opuestos no se bloquean mutuamente.
+    let (first, second) = if from_currency.as_str() <= to_currency.as_str() {
+        (from_currency.as_str(), to_currency.as_str())
+    } else {
+        (to_currency.as_str(), from_currency.as_str())
+    };
+    let conversion = LedgerKind::Conversion.as_str();
+    let first_account = repo::system_account(&mut tx, workspace_id, conversion, first).await?;
+    let second_account = repo::system_account(&mut tx, workspace_id, conversion, second).await?;
+    let (from_conversion, to_conversion) = if first == from_currency.as_str() {
+        (first_account, second_account)
+    } else {
+        (second_account, first_account)
+    };
     let postings = plan_exchange(
         &ExchangeLeg {
             account: from.ledger_account_id,
@@ -1572,6 +1573,18 @@ pub async fn update_transaction(
         .map(|text| validate_optional_text("note", text.as_deref(), NOTE_MAX))
         .transpose()?;
     let tags = changes.tags.as_deref().map(normalize_tags).transpose()?;
+    // Una transacción revertida y su reversión se anulan dentro de la misma
+    // categoría. Cambiar la de una sola dejaría +X en una y -X en otra y
+    // falsearía los presupuestos, así que la categoría queda fija.
+    let is_reversal = parse_db(&row.kind, TransactionKind::parse)? == TransactionKind::Reversal;
+    let is_reversed =
+        parse_db(&row.status, TransactionStatus::parse)? == TransactionStatus::Reversed;
+    if changes.category_id.is_some() && (is_reversal || is_reversed) {
+        return Err(AppError::Conflict {
+            message: "The category of a reversed transaction or of a reversal cannot change."
+                .to_owned(),
+        });
+    }
     let category_id = match changes.category_id {
         None => None,
         Some(None) => Some(None),

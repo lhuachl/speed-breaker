@@ -1194,3 +1194,44 @@ async fn finance_routes_are_in_the_openapi_contract(db: PgPool) {
         assert!(paths.contains_key(path), "missing {path}");
     }
 }
+
+#[sqlx::test]
+async fn the_category_of_a_reversed_pair_is_frozen(db: PgPool) {
+    let fin = Fin::new(&db, "fin-frozen@example.com").await;
+    let usd = fin.account("Dollars", "bank", "USD", None).await;
+    let food = fin.category("Food", "expense").await;
+    let travel = fin.category("Travel", "expense").await;
+    fin.income(&usd, "500").await;
+    let expense = fin.movement("expense", &usd, "100", Some(&food)).await;
+    let id = expense["id"].as_str().unwrap();
+    let (_, reversal) = fin.reverse(id).await;
+    let reversal_id = reversal["id"].as_str().unwrap();
+
+    for target in [id, reversal_id] {
+        let (status, body) = fin
+            .patch(
+                &format!("/transactions/{target}"),
+                json!({ "category_id": travel }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        // Las notas siguen siendo editables.
+        let (status, _) = fin
+            .patch(&format!("/transactions/{target}"), json!({ "note": "ok" }))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+}
+
+#[sqlx::test]
+async fn nul_characters_are_a_validation_error_not_a_server_error(db: PgPool) {
+    let fin = Fin::new(&db, "fin-nul@example.com").await;
+    let (status, body) = fin
+        .post(
+            "/categories",
+            json!({ "name": "a\u{0}b", "kind": "expense" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "VALIDATION_FAILED");
+}

@@ -505,25 +505,31 @@ pub struct Conversion {
 
 /// Convierte saldos por divisa a `target` con los tipos dados (`1 divisa = rate target`).
 /// La divisa objetivo vale 1. Si falta algún tipo, el total es `None` y se
-/// listan las divisas sin tipo: un total parcial engañaría.
+/// listan las divisas sin tipo: un total parcial engañaría. Si el total no cabe
+/// en un `Decimal`, también es `None` (sin divisas pendientes): mejor sin total
+/// que un pánico.
 pub fn convert_balances(
     balances: &BTreeMap<String, Decimal>,
     target: &str,
     rates: &BTreeMap<String, Decimal>,
 ) -> Conversion {
-    let mut total = Decimal::ZERO;
+    let mut total = Some(Decimal::ZERO);
     let mut missing = Vec::new();
     for (currency, amount) in balances {
-        if currency == target {
-            total += *amount;
+        let converted = if currency == target {
+            Some(*amount)
         } else if let Some(rate) = rates.get(currency) {
-            total += *amount * *rate;
+            amount.checked_mul(*rate)
         } else {
             missing.push(currency.clone());
-        }
+            continue;
+        };
+        total = total
+            .zip(converted)
+            .and_then(|(sum, value)| sum.checked_add(value));
     }
     Conversion {
-        total: missing.is_empty().then_some(total),
+        total: total.filter(|_| missing.is_empty()),
         missing,
     }
 }
@@ -759,5 +765,14 @@ mod tests {
             }
             prop_assert!(per_account.values().all(Decimal::is_zero));
         }
+    }
+
+    #[test]
+    fn conversion_overflow_yields_no_total_instead_of_panicking() {
+        let balances = BTreeMap::from([("AAA".to_owned(), Decimal::from(100_000_000_000_000_i64))]);
+        let rates = BTreeMap::from([("AAA".to_owned(), Decimal::from(1_000_000_000_000_000_i64))]);
+        let converted = convert_balances(&balances, "USD", &rates);
+        assert_eq!(converted.total, None);
+        assert!(converted.missing.is_empty());
     }
 }

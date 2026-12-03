@@ -193,6 +193,13 @@ impl From<sqlx::Error> for AppError {
         match err {
             // Una consulta que espera una fila y no la encuentra es un 404, no un fallo.
             sqlx::Error::RowNotFound => Self::NotFound,
+            // PostgreSQL no admite el carácter NUL en text ni en jsonb (22021 y
+            // 22P05): es una entrada inválida del cliente, no un fallo del servidor.
+            sqlx::Error::Database(db)
+                if matches!(db.code().as_deref(), Some("22021" | "22P05")) =>
+            {
+                Self::invalid_field("body", "text must not contain NUL characters")
+            }
             other => Self::internal(other),
         }
     }
