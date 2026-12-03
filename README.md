@@ -13,8 +13,8 @@ Life OS al estilo Notion, centrado en productividad y finanzas. Es un **monolito
 | 0 | Andamiaje, ADRs | hecho |
 | 1 | Foundation: errores, request_id, salud, OpenAPI | hecho |
 | 2 | Identity & tenancy: cuentas, sesiones, roles, invitaciones, API keys | hecho, con pendientes abajo |
-| 3 | Finance: ledger, cuentas, transferencias, cashflow | pendiente |
-| 4 | Productividad: proyectos y tareas, registro de tiempo | proyectos y tiempo hechos; páginas tipo Notion pendientes |
+| 3 | Finance: ledger, cuentas, transferencias, cambios de divisa, presupuestos, cashflow, patrimonio | hecho |
+| 4 | Productividad: proyectos, tareas, registro de tiempo, páginas tipo Notion | hecho |
 | 5–7 | Inversiones, metas, analytics, intelligence, UI | pendiente |
 
 **To-do conocidos**
@@ -32,8 +32,26 @@ Todos cuelgan de `/api/v1/workspaces/{workspace_id}` (ADR 0001). Leer exige `vie
 | Temporizador | `GET /time/timer` · `POST /time/timer/start` · `POST /time/timer/stop`. Un solo temporizador en marcha por usuario; las API keys no tienen temporizador. |
 | Entradas de tiempo | `GET, POST /time/entries` · `GET, PATCH, DELETE /time/entries/{id}`. Cada miembro ve las suyas; `admin`, las de todos. |
 | Resumen de horas | `GET /time/summary?from=&to=`: horas por proyecto y por día (UTC) |
+| Páginas | `GET, POST /pages` · `GET, PATCH, DELETE /pages/{id}` (archiva; `?permanent=true` borra y exige `admin`) · `POST /pages/{id}/restore` · `GET /pages/{id}/children` |
+| Bloques | `GET /pages/{id}/blocks` · `PATCH /pages/{id}/blocks` (lote atómico con `version` optimista) |
+| Vínculos y búsqueda | `GET /pages/{id}/backlinks` · `POST /links` · `DELETE /links/{id}` · `GET /search?q=` |
 
 Los listados se paginan por cursor (`limit`, `cursor`), aceptan filtros como parámetros de consulta y ordenan con `sort` (`-campo` para descendente).
+
+## Endpoints de Finance
+
+Bajo `/api/v1/workspaces/{workspace_id}/finance` (lectura: viewer; escritura: editor). Los `POST` que mueven dinero aceptan `Idempotency-Key`.
+
+| Recurso | Rutas |
+|---|---|
+| Divisas | `GET/POST /currencies` (globales + propias del workspace) |
+| Tipos de cambio | `GET/POST /exchange-rates` |
+| Cuentas | `GET/POST /accounts`, `GET/PATCH/DELETE /accounts/{id}` (con movimientos: archivar, no borrar) |
+| Categorías | `GET/POST /categories`, `GET/PATCH/DELETE /categories/{id}` |
+| Transacciones | `GET/POST /transactions` (ingreso o gasto), `GET/PATCH /transactions/{id}` (solo metadatos), `POST /transactions/{id}/reverse` |
+| Transferencias y cambios | `POST /transfers` (misma divisa), `POST /exchanges` (con `fx_rate`) |
+| Presupuestos | `GET/POST /budgets`, `GET/PATCH/DELETE /budgets/{id}`, `GET /budgets/{id}/status` |
+| Informes | `GET /cashflow`, `GET /net-worth` (`?target=` convierte solo con tipos registrados) |
 
 ## Stack
 
