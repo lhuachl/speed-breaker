@@ -1140,3 +1140,57 @@ async fn openapi_documents_the_pages_routes(db: PgPool) {
     }
     assert!(doc["components"]["schemas"].get("BlockOperation").is_some());
 }
+
+#[sqlx::test]
+async fn search_snippets_escape_block_html(db: PgPool) {
+    let (_, ws) = personal(&db, "search-xss@example.com").await;
+    let page = ws.page("Notas", None).await;
+    let (status, _) = ws
+        .blocks(
+            &page,
+            json!([paragraph(
+                &Uuid::now_v7(),
+                "<img src=x onerror=alert(1)> \"banco\" & más"
+            )]),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (_, body) = ws.client.get(&format!("{}/search?q=banco", ws.base)).await;
+    let snippet = body["data"][0]["snippet"].as_str().unwrap();
+    // Las únicas etiquetas que quedan son las de resaltado.
+    let without_marks = snippet.replace("<b>", "").replace("</b>", "");
+    assert!(
+        !without_marks.contains('<') && !without_marks.contains('>'),
+        "{snippet}"
+    );
+    assert!(snippet.contains("&gt;"), "{snippet}");
+    assert!(snippet.contains("&quot;<b>banco</b>&quot;"), "{snippet}");
+    assert!(snippet.contains("&amp;"), "{snippet}");
+}
+
+#[sqlx::test]
+async fn a_block_id_used_in_another_workspace_reveals_nothing(db: PgPool) {
+    let (_, mine) = personal(&db, "block-id-a@example.com").await;
+    let (_, theirs) = personal(&db, "block-id-b@example.com").await;
+    let shared_id = Uuid::now_v7();
+    let their_page = theirs.page("Suya", None).await;
+    let (status, _) = theirs
+        .blocks(&their_page, json!([paragraph(&shared_id, "secreto")]))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // El mismo id en otro workspace se acepta: no hay forma de saber que existe.
+    let my_page = mine.page("Mía", None).await;
+    let (status, body) = mine
+        .blocks(&my_page, json!([paragraph(&shared_id, "mío")]))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Dentro del mismo workspace sigue siendo único.
+    let other_page = mine.page("Otra", None).await;
+    let (status, _) = mine
+        .blocks(&other_page, json!([paragraph(&shared_id, "repetido")]))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}

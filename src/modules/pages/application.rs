@@ -409,7 +409,8 @@ pub struct SearchHit {
     /// Relevancia (mayor es mejor). Un acierto en el título pesa el doble.
     pub rank: f64,
     /// Fragmento del bloque más relevante con los términos marcados con `<b>`, si
-    /// el acierto está en el texto de un bloque.
+    /// el acierto está en el texto de un bloque. Es HTML seguro: el texto del
+    /// bloque llega escapado (`&`, `<`, `>`, `"`) y las únicas etiquetas son `<b>`.
     pub snippet: Option<String>,
 }
 
@@ -688,6 +689,9 @@ pub async fn create_page(
 
     let mut tx = db.begin().await?;
     if let Some(parent_id) = input.parent_id {
+        // Mismo cerrojo que archivar o borrar: el padre no puede archivarse ni
+        // desaparecer entre la comprobación y la inserción.
+        repo::lock_tree(&mut *tx, workspace_id).await?;
         check_parent(&mut tx, workspace_id, parent_id).await?;
     }
     if let Some(reference) = &input.attached_to {
