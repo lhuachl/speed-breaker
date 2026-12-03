@@ -15,7 +15,8 @@ Life OS al estilo Notion, centrado en productividad y finanzas. Es un **monolito
 | 2 | Identity & tenancy: cuentas, sesiones, roles, invitaciones, API keys | hecho, con pendientes abajo |
 | 3 | Finance: ledger, cuentas, transferencias, cambios de divisa, presupuestos, cashflow, patrimonio | hecho |
 | 4 | Productividad: proyectos, tareas, registro de tiempo, páginas tipo Notion | hecho |
-| 5–7 | Inversiones, metas, analytics, intelligence, UI | pendiente |
+| 4b | Integración Finance ↔ Productividad: transacciones vinculadas a proyectos, economía del proyecto, enlaces a proyectos, tareas, transacciones y cuentas | hecho |
+| 5–7 | Inversiones, metas, más analytics, intelligence, UI | pendiente |
 
 **To-do conocidos**
 
@@ -28,13 +29,15 @@ Todos cuelgan de `/api/v1/workspaces/{workspace_id}` (ADR 0001). Leer exige `vie
 | Recurso | Rutas |
 |---|---|
 | Proyectos | `GET, POST /projects` · `GET, PATCH, DELETE /projects/{id}` (borrar exige `admin`) |
+| Transacciones de un proyecto | `GET, POST /projects/{id}/transactions` · `DELETE /projects/{id}/transactions/{transaction_id}`. Vínculo por referencia a una transacción de Finance; una transacción pertenece a un solo proyecto (409) y una reversión no se vincula (422). |
 | Tareas | `GET, POST /projects/{id}/tasks` · `GET, PATCH, DELETE /tasks/{id}` · `GET /tasks/{id}/subtasks` |
 | Temporizador | `GET /time/timer` · `POST /time/timer/start` · `POST /time/timer/stop`. Un solo temporizador en marcha por usuario; las API keys no tienen temporizador. |
 | Entradas de tiempo | `GET, POST /time/entries` · `GET, PATCH, DELETE /time/entries/{id}`. Cada miembro ve las suyas; `admin`, las de todos. |
 | Resumen de horas | `GET /time/summary?from=&to=`: horas por proyecto y por día (UTC) |
 | Páginas | `GET, POST /pages` · `GET, PATCH, DELETE /pages/{id}` (archiva; `?permanent=true` borra y exige `admin`) · `POST /pages/{id}/restore` · `GET /pages/{id}/children` |
 | Bloques | `GET /pages/{id}/blocks` · `PATCH /pages/{id}/blocks` (lote atómico con `version` optimista) |
-| Vínculos y búsqueda | `GET /pages/{id}/backlinks` · `POST /links` · `DELETE /links/{id}` · `GET /search?q=` |
+| Vínculos y búsqueda | `GET /pages/{id}/backlinks` · `GET /backlinks?type=&id=` (de cualquier entidad) · `POST /links` · `DELETE /links/{id}` · `GET /search?q=`. Tipos enlazables: `page`, `project`, `task`, `finance_transaction`, `finance_account`. |
+| Economía de un proyecto | `GET /analytics/projects/{project_id}/economics?from=&to=`: ingresos, gastos y neto por divisa de las transacciones vinculadas vigentes, horas, su valor a la tarifa y neto por hora (ADR 0011) |
 
 Los listados se paginan por cursor (`limit`, `cursor`), aceptan filtros como parámetros de consulta y ordenan con `sort` (`-campo` para descendente).
 
@@ -101,6 +104,7 @@ Las pruebas de integración usan `#[sqlx::test]`: cada test recibe su propia bas
 src/
   api/              capa HTTP común: router, extractores, errores, OpenAPI
   modules/<modulo>/ un módulo por dominio (domain, application, repository, http)
+  integration/      composición entre módulos: adaptadores de puertos sobre fachadas ajenas
   infrastructure/   base de datos y, más adelante, jobs y correo
   shared/           errores, dinero, paginación, ids
 migrations/         migraciones SQL versionadas

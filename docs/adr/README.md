@@ -12,3 +12,4 @@
 | [0008](0008-observability-sentry.md) | Observabilidad con tracing y Sentry | aceptado |
 | [0009](0009-idempotency-keys.md) | Idempotency-Key en operaciones que no deben repetirse | aceptado |
 | [0010](0010-pages-blocks-and-links.md) | Páginas, bloques, enlaces y búsqueda | aceptado |
+| [0011](0011-finance-productivity-integration.md) | Integración Finance ↔ Productividad | aceptado |
