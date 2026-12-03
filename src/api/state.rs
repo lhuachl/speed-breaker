@@ -6,6 +6,7 @@ use crate::api::rate_limit::RateLimits;
 use crate::config::{AuthConfig, RateLimitConfig};
 use crate::infrastructure::mail::Mailer;
 use crate::modules::identity::google::GoogleOauth;
+use crate::modules::pages::application::LinkTargets;
 
 /// Estado compartido por todos los handlers. Solo dependencias de infraestructura
 /// y configuración; la lógica de negocio vive en los módulos.
@@ -21,6 +22,8 @@ pub struct AppState {
     pub rate_limits: Arc<RateLimits>,
     /// Correo saliente. Desactivado por defecto.
     pub mailer: Mailer,
+    /// Entidades enlazables (puerto `LinkTarget` de pages). Por defecto solo `page`.
+    pub link_targets: LinkTargets,
 }
 
 impl AppState {
@@ -32,12 +35,19 @@ impl AppState {
             google: None,
             rate_limits: Arc::new(RateLimits::new(rate_limit)),
             mailer: Mailer::Disabled,
+            link_targets: LinkTargets::default(),
         }
     }
 
     /// Configura el correo saliente.
     pub fn with_mailer(mut self, mailer: Mailer) -> Self {
         self.mailer = mailer;
+        self
+    }
+
+    /// Configura el registro de entidades enlazables que usan enlaces y menciones.
+    pub fn with_link_targets(mut self, link_targets: LinkTargets) -> Self {
+        self.link_targets = link_targets;
         self
     }
 

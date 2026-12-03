@@ -18,6 +18,8 @@ use crate::infrastructure::mail::Mailer;
 use crate::infrastructure::telemetry;
 use crate::modules::identity::google::GoogleOauth;
 use crate::modules::identity::jobs as identity_jobs;
+use crate::modules::pages::application::LinkTargets;
+use crate::modules::pages::jobs as pages_jobs;
 
 /// Error de arranque de la aplicación.
 pub type BootError = Box<dyn Error + Send + Sync>;
@@ -46,10 +48,13 @@ pub async fn run(config: Config) -> Result<(), BootError> {
     // Tareas periódicas: una sola pendiente por tipo gracias a la deduplicación.
     jobs::schedule_once(&pool, identity_jobs::PURGE_EXPIRED, Utc::now()).await?;
     jobs::schedule_once(&pool, idempotency::PURGE_JOB, Utc::now()).await?;
+    jobs::schedule_once(&pool, pages_jobs::CLEANUP_LINKS, Utc::now()).await?;
     let mailer = Mailer::from_config(config.mail.as_ref())?;
     if !mailer.is_enabled() {
         tracing::warn!("outgoing mail is not configured; invitations are disabled");
     }
+    // Entidades enlazables desde páginas. Cada módulo añade aquí su `LinkTarget`.
+    let link_targets = LinkTargets::default();
     let worker = Worker::new(pool.clone())
         .register(idempotency::PURGE_JOB, idempotency::purge_handler())
         .register(
@@ -59,6 +64,10 @@ pub async fn run(config: Config) -> Result<(), BootError> {
         .register(
             identity_jobs::SEND_INVITATION,
             identity_jobs::send_invitation_handler(mailer.clone(), config.app_base_url.clone()),
+        )
+        .register(
+            pages_jobs::CLEANUP_LINKS,
+            pages_jobs::cleanup_links_handler(link_targets.clone()),
         );
     let (stop_jobs, jobs_stop_signal) = watch::channel(false);
     let worker_task = tokio::spawn(worker.run(jobs_stop_signal));
@@ -73,7 +82,8 @@ pub async fn run(config: Config) -> Result<(), BootError> {
 
     let state = AppState::new(pool, config.auth.clone(), &config.rate_limit)
         .with_google(google)
-        .with_mailer(mailer);
+        .with_mailer(mailer)
+        .with_link_targets(link_targets);
     let app = build_router(state);
 
     let listener = TcpListener::bind(config.bind_address()).await?;
