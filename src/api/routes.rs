@@ -16,6 +16,7 @@ use crate::api::health;
 use crate::api::middleware::request_context::request_context;
 use crate::api::openapi::{ApiDoc, openapi_json};
 use crate::api::state::AppState;
+use crate::modules::finance::http as finance_http;
 use crate::modules::identity::http as identity_http;
 use crate::shared::errors::AppError;
 
@@ -26,6 +27,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/ready", get(health::ready))
         .route("/api/v1/openapi.json", get(openapi_json))
         .merge(identity_http::routes())
+        .merge(finance_http::routes())
         .with_state(state);
 
     let api = api.merge(Scalar::with_url("/docs", ApiDoc::openapi()));

@@ -13,8 +13,11 @@ use uuid::Uuid;
 use crate::config::AuthConfig;
 use crate::infrastructure::jobs::{self, NewJob};
 use crate::infrastructure::mail::OutgoingEmail;
+/// Roles de workspace. Se reexportan para que otros módulos exijan un rol mínimo
+/// (`WorkspaceCtx::require`) sin depender de `identity::domain`.
+pub use crate::modules::identity::domain::Role;
 use crate::modules::identity::domain::{
-    GoogleLink, Role, assignable, decide_google_link, normalize_email, validate_api_key_name,
+    GoogleLink, assignable, decide_google_link, normalize_email, validate_api_key_name,
     validate_display_name, validate_password, validate_timezone, validate_workspace_name,
 };
 use crate::modules::identity::repository::{self as repo, UserRow, is_unique_violation};
