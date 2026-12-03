@@ -851,3 +851,77 @@ async fn time_endpoints_are_in_the_openapi_contract(db: PgPool) {
         assert!(doc["paths"][path].is_object(), "missing {path}");
     }
 }
+
+#[sqlx::test]
+async fn a_timer_left_in_a_workspace_the_user_lost_does_not_block_them(db: PgPool) {
+    let owner = register(&db, "stranded-owner@example.com").await;
+    let team = create_shared(&db, &owner, "Team").await;
+    let bob = register(&db, "stranded-bob@example.com").await;
+    invite_and_accept(
+        &db,
+        &owner,
+        &team,
+        &bob,
+        "stranded-bob@example.com",
+        "editor",
+    )
+    .await;
+    let bob_personal = personal_workspace_id(&db, &bob).await;
+    let client = Client::with_token(&db, &bob.access);
+
+    let (status, stranded) = client
+        .post(&format!("{}/time/timer/start", base(&team)), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Expulsado del workspace, Bob ya no puede parar ese temporizador.
+    let (status, _) = Client::with_token(&db, &owner.access)
+        .delete(&format!(
+            "/api/v1/workspaces/{team}/members/{}",
+            bob.user_id
+        ))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Arrancar en su workspace cierra el temporizador huérfano y no filtra su id.
+    let (status, fresh) = client
+        .post(
+            &format!("{}/time/timer/start", base(&bob_personal)),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{fresh}");
+    let stopped: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT stopped_at FROM time_entries WHERE id = $1::uuid")
+            .bind(id(&stranded))
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert!(stopped.is_some(), "the stranded timer must be closed");
+}
+
+#[sqlx::test]
+async fn a_running_timer_in_a_workspace_the_user_still_edits_keeps_blocking(db: PgPool) {
+    let owner = register(&db, "kept-owner@example.com").await;
+    let team = create_shared(&db, &owner, "Team").await;
+    let bob = register(&db, "kept-bob@example.com").await;
+    invite_and_accept(&db, &owner, &team, &bob, "kept-bob@example.com", "viewer").await;
+    let bob_personal = personal_workspace_id(&db, &bob).await;
+    let client = Client::with_token(&db, &bob.access);
+
+    client
+        .post(
+            &format!("{}/time/timer/start", base(&bob_personal)),
+            json!({}),
+        )
+        .await;
+    // Como viewer no puede arrancar en el equipo, y su temporizador personal sigue.
+    let (status, _) = client
+        .post(&format!("{}/time/timer/start", base(&team)), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, state) = client
+        .get(&format!("{}/time/timer", base(&bob_personal)))
+        .await;
+    assert!(!state["running"].is_null());
+}

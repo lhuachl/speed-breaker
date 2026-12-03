@@ -17,7 +17,7 @@ use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::modules::identity::application as identity;
+use crate::modules::identity::application::{self as identity, Role};
 use crate::modules::projects::application as projects;
 use crate::modules::time_tracking::domain::{
     DateRange, DaySlice, SUMMARY_MAX_DAYS, Visibility, duration_seconds, hours, started_bounds,
@@ -329,6 +329,11 @@ fn map_link_fk(err: sqlx::Error) -> AppError {
 
 /// Arranca un temporizador para `user_id`. Si ya tiene uno en marcha, en este o
 /// en otro workspace, responde 409 con su id y su workspace en `details`.
+///
+/// Excepción: si el temporizador en marcha está en un workspace donde el usuario
+/// ya no puede pararlo (lo expulsaron o lo bajaron a viewer), se cierra ahora y
+/// se arranca el nuevo. Si no, el usuario quedaría bloqueado en todos sus
+/// workspaces por un temporizador al que ya no tiene acceso.
 pub async fn start_timer(
     db: &PgPool,
     workspace_id: Uuid,
@@ -343,26 +348,37 @@ pub async fn start_timer(
         note: validate_note(input.note)?,
         billable: input.billable.unwrap_or(false),
     };
-    match repo::insert_running(db, new_id(), workspace_id, user_id, &timer)
-        .await
-        .map_err(map_link_fk)?
-    {
-        Some(row) => Ok(entry_view(row, Utc::now())),
-        None => {
-            // El otro temporizador ya está confirmado (el índice esperó a su
-            // transacción); si lo pararon justo ahora, no hay id que dar.
-            let details = match repo::find_running_anywhere(db, user_id).await? {
-                Some(running) => json!({
-                    "running_entry_id": running.id,
-                    "workspace_id": running.workspace_id,
-                }),
-                None => json!({}),
-            };
-            Err(AppError::conflict_with(
-                "A timer is already running for this user; stop it first.",
-                details,
-            ))
+    let mut released_stranded = false;
+    loop {
+        if let Some(row) = repo::insert_running(db, new_id(), workspace_id, user_id, &timer)
+            .await
+            .map_err(map_link_fk)?
+        {
+            return Ok(entry_view(row, Utc::now()));
         }
+        // El otro temporizador ya está confirmado (el índice esperó a su
+        // transacción); si lo pararon justo ahora, no hay id que dar.
+        let Some(running) = repo::find_running_anywhere(db, user_id).await? else {
+            return Err(AppError::conflict_with(
+                "A timer is already running for this user; stop it first.",
+                json!({}),
+            ));
+        };
+        let can_stop_it = identity::member_role(db, running.workspace_id, user_id)
+            .await?
+            .is_some_and(|role| role.satisfies(Role::Editor));
+        if !can_stop_it && !released_stranded {
+            repo::stop_running(db, running.workspace_id, user_id).await?;
+            released_stranded = true;
+            continue;
+        }
+        return Err(AppError::conflict_with(
+            "A timer is already running for this user; stop it first.",
+            json!({
+                "running_entry_id": running.id,
+                "workspace_id": running.workspace_id,
+            }),
+        ));
     }
 }
 
