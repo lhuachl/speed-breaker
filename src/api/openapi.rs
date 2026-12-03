@@ -10,6 +10,10 @@ use utoipa::{
     },
 };
 
+use crate::modules::analytics::application::{
+    CurrencyEconomicsView, EconomicsHoursView, LaborValueView, ProjectEconomicsView,
+};
+use crate::modules::analytics::http as analytics;
 use crate::modules::finance::application::{
     AccountChanges, AccountKind, AccountView, BalanceLine, BudgetChanges, BudgetPeriod,
     BudgetStatusView, BudgetView, CashflowLine, CashflowView, CategoryChanges, CategoryKind,
@@ -139,6 +143,7 @@ use crate::modules::time_tracking::http as time;
         finance::budget_status,
         finance::cashflow,
         finance::net_worth,
+        analytics::project_economics,
     ),
     components(schemas(
         identity::RegisterRequest,
@@ -229,6 +234,10 @@ use crate::modules::time_tracking::http as time;
         TransactionChanges,
         NewBudget,
         BudgetChanges,
+        ProjectEconomicsView,
+        CurrencyEconomicsView,
+        EconomicsHoursView,
+        LaborValueView,
     )),
     modifiers(&BearerAuth),
     tags(
@@ -238,7 +247,8 @@ use crate::modules::time_tracking::http as time;
         (name = "projects", description = "Proyectos, tareas y subtareas"),
         (name = "time", description = "Temporizador, entradas de tiempo y resumen de horas"),
         (name = "pages", description = "Páginas, bloques, enlaces, backlinks y búsqueda"),
-        (name = "finance", description = "Ledger de doble entrada: cuentas, transacciones, presupuestos e informes")
+        (name = "finance", description = "Ledger de doble entrada: cuentas, transacciones, presupuestos e informes"),
+        (name = "analytics", description = "Informes de solo lectura entre módulos: economía de proyectos")
     )
 )]
 /// Documento OpenAPI de la API, generado con `utoipa`.
