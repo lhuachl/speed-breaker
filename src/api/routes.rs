@@ -16,6 +16,7 @@ use crate::api::health;
 use crate::api::middleware::request_context::request_context;
 use crate::api::openapi::{ApiDoc, openapi_json};
 use crate::api::state::AppState;
+use crate::modules::analytics::http as analytics_http;
 use crate::modules::finance::http as finance_http;
 use crate::modules::identity::http as identity_http;
 use crate::modules::pages::http as pages_http;
@@ -34,6 +35,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(time_http::routes())
         .merge(pages_http::routes())
         .merge(finance_http::routes())
+        .merge(analytics_http::routes())
         .with_state(state);
 
     let api = api.merge(Scalar::with_url("/docs", ApiDoc::openapi()));

@@ -18,7 +18,7 @@ use crate::api::state::AppState;
 use crate::modules::identity::application::Role;
 use crate::modules::pages::application::{
     self as pages, BacklinkView, BlockBatchInput, BlockTreeView, CreateLinkInput, CreatePageInput,
-    LinkView, PageFilters, PageView, SearchResults, UpdatePageInput,
+    EntityRef, LinkView, PageFilters, PageView, SearchResults, UpdatePageInput,
 };
 use crate::shared::errors::AppError;
 use crate::shared::pagination::{Page, PageQuery};
@@ -339,6 +339,66 @@ pub async fn list_backlinks(
     ))
 }
 
+/// Entidad cuyos backlinks se piden, más la paginación.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct EntityBacklinksQuery {
+    /// Tipo de entidad registrado: `page`, `project`, `task`,
+    /// `finance_transaction`, `finance_account`.
+    #[serde(rename = "type")]
+    #[param(rename = "type")]
+    pub entity_type: String,
+    /// Identificador de la entidad.
+    pub id: Uuid,
+    /// Número máximo de elementos por página (1 a 100, 25 por defecto).
+    pub limit: Option<u32>,
+    /// Cursor opaco devuelto como `next_cursor` por la página anterior.
+    pub cursor: Option<String>,
+}
+
+/// Entidades que enlazan o mencionan una entidad de cualquier tipo registrado:
+/// por ejemplo, las páginas que mencionan un proyecto. Oculta los orígenes
+/// archivados o que ya no existen.
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{workspace_id}/backlinks", tag = "pages",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        EntityBacklinksQuery
+    ),
+    responses(
+        (status = 200, body = Page<BacklinkView>), (status = 401),
+        (status = 404, description = "The entity does not exist in this workspace"),
+        (status = 422, description = "Unknown entity type or invalid pagination")
+    )
+)]
+pub async fn list_entity_backlinks(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiQuery(query): ApiQuery<EntityBacklinksQuery>,
+) -> Result<Json<Page<BacklinkView>>, AppError> {
+    ctx.require(Role::Viewer)?;
+    let page = PageQuery {
+        limit: query.limit,
+        cursor: query.cursor,
+    }
+    .parse()?;
+    let target = EntityRef {
+        entity_type: query.entity_type,
+        id: query.id,
+    };
+    Ok(Json(
+        pages::entity_backlinks(
+            &state.db,
+            &state.link_targets,
+            ctx.workspace_id,
+            &target,
+            &page,
+        )
+        .await?,
+    ))
+}
+
 // ------------------------------------------------------------------ enlaces
 
 /// Crea un enlace manual entre dos entidades del workspace.
@@ -434,6 +494,7 @@ pub fn routes() -> Router<AppState> {
             &format!("{base}/pages/{{id}}/backlinks"),
             get(list_backlinks),
         )
+        .route(&format!("{base}/backlinks"), get(list_entity_backlinks))
         .route(&format!("{base}/links"), post(create_link))
         .route(&format!("{base}/links/{{id}}"), delete(delete_link))
         .route(&format!("{base}/search"), get(search))

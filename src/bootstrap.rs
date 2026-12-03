@@ -16,9 +16,9 @@ use crate::infrastructure::idempotency;
 use crate::infrastructure::jobs::{self, Worker};
 use crate::infrastructure::mail::Mailer;
 use crate::infrastructure::telemetry;
+use crate::integration::link_targets;
 use crate::modules::identity::google::GoogleOauth;
 use crate::modules::identity::jobs as identity_jobs;
-use crate::modules::pages::application::LinkTargets;
 use crate::modules::pages::jobs as pages_jobs;
 
 /// Error de arranque de la aplicación.
@@ -53,8 +53,9 @@ pub async fn run(config: Config) -> Result<(), BootError> {
     if !mailer.is_enabled() {
         tracing::warn!("outgoing mail is not configured; invitations are disabled");
     }
-    // Entidades enlazables desde páginas. Cada módulo añade aquí su `LinkTarget`.
-    let link_targets = LinkTargets::default();
+    // Entidades enlazables desde páginas: `page` y los adaptadores de la capa
+    // de integración (proyectos, tareas, transacciones y cuentas).
+    let link_targets = link_targets();
     let worker = Worker::new(pool.clone())
         .register(idempotency::PURGE_JOB, idempotency::purge_handler())
         .register(

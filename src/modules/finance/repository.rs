@@ -723,6 +723,149 @@ pub(crate) async fn entries_for(
     .await
 }
 
+// ------------------------------------------- consultas en lote para fachadas
+
+/// Varias cabeceras del workspace a la vez; los ids ajenos o inexistentes se omiten.
+pub(crate) async fn find_transactions(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    ids: &[Uuid],
+) -> sqlx::Result<Vec<TransactionRow>> {
+    sqlx::query_as::<_, TransactionRow>(concat!(
+        transaction_select!(),
+        " WHERE t.workspace_id = $1 AND t.id = ANY($2)
+          ORDER BY t.occurred_at DESC, t.id DESC"
+    ))
+    .bind(workspace_id)
+    .bind(ids)
+    .fetch_all(exec)
+    .await
+}
+
+/// Cabecera mínima de una transacción para resolver referencias.
+#[derive(Debug, Clone, FromRow)]
+pub(crate) struct TransactionRefRow {
+    pub id: Uuid,
+    pub kind: String,
+    pub status: String,
+    pub occurred_at: DateTime<Utc>,
+    pub description: Option<String>,
+}
+
+/// Cabeceras mínimas de varias transacciones del workspace, en una consulta.
+pub(crate) async fn transaction_refs(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    ids: &[Uuid],
+) -> sqlx::Result<Vec<TransactionRefRow>> {
+    sqlx::query_as::<_, TransactionRefRow>(
+        "SELECT id, kind, status, occurred_at, description
+           FROM transactions
+          WHERE workspace_id = $1 AND id = ANY($2)
+          ORDER BY id",
+    )
+    .bind(workspace_id)
+    .bind(ids)
+    .fetch_all(exec)
+    .await
+}
+
+/// Una fila por transacción y divisa de ingresos o gastos. Las transacciones sin
+/// asientos en cuentas de ingresos o gastos (transferencias, cambios, aperturas)
+/// aparecen una vez con `currency` nula.
+#[derive(Debug, Clone, FromRow)]
+pub(crate) struct EconomicsRow {
+    pub id: Uuid,
+    pub kind: String,
+    pub status: String,
+    pub occurred_at: DateTime<Utc>,
+    pub currency: Option<String>,
+    /// Créditos menos débitos en la cuenta de ingresos de la divisa.
+    pub income: Decimal,
+    /// Débitos menos créditos en la cuenta de gastos de la divisa.
+    pub expense: Decimal,
+}
+
+/// Ingresos y gastos por divisa de varias transacciones del workspace, en una
+/// sola consulta (mismo criterio que [`cashflow`]).
+pub(crate) async fn economics(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    ids: &[Uuid],
+) -> sqlx::Result<Vec<EconomicsRow>> {
+    sqlx::query_as::<_, EconomicsRow>(
+        "SELECT t.id, t.kind, t.status, t.occurred_at, x.currency,
+                COALESCE(x.income, 0) AS income, COALESCE(x.expense, 0) AS expense
+           FROM transactions t
+           LEFT JOIN (
+                SELECT e.transaction_id, e.currency,
+                       COALESCE(trim_scale(sum(CASE WHEN l.kind = 'income'
+                           THEN (CASE e.side WHEN 'credit' THEN e.amount ELSE -e.amount END) END)), 0)
+                           AS income,
+                       COALESCE(trim_scale(sum(CASE WHEN l.kind = 'expense'
+                           THEN (CASE e.side WHEN 'debit' THEN e.amount ELSE -e.amount END) END)), 0)
+                           AS expense
+                  FROM ledger_entries e
+                  JOIN ledger_accounts l
+                    ON l.workspace_id = e.workspace_id AND l.id = e.ledger_account_id
+                 WHERE e.workspace_id = $1 AND e.transaction_id = ANY($2)
+                   AND l.kind IN ('income', 'expense')
+                 GROUP BY e.transaction_id, e.currency
+           ) x ON x.transaction_id = t.id
+          WHERE t.workspace_id = $1 AND t.id = ANY($2)
+          ORDER BY t.id, x.currency",
+    )
+    .bind(workspace_id)
+    .bind(ids)
+    .fetch_all(exec)
+    .await
+}
+
+/// Datos mínimos de una cuenta del usuario, sin saldo.
+#[derive(Debug, Clone, FromRow)]
+pub(crate) struct AccountRefRow {
+    pub id: Uuid,
+    pub name: String,
+    pub kind: String,
+    pub currency: String,
+    pub archived_at: Option<DateTime<Utc>>,
+}
+
+/// Varias cuentas del workspace en una consulta, sin calcular saldos.
+pub(crate) async fn account_refs(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    ids: &[Uuid],
+) -> sqlx::Result<Vec<AccountRefRow>> {
+    sqlx::query_as::<_, AccountRefRow>(
+        "SELECT id, name, kind, currency, archived_at
+           FROM financial_accounts
+          WHERE workspace_id = $1 AND id = ANY($2)
+          ORDER BY id",
+    )
+    .bind(workspace_id)
+    .bind(ids)
+    .fetch_all(exec)
+    .await
+}
+
+/// Decimales de las divisas visibles en el workspace con esos códigos.
+pub(crate) async fn currency_scales(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    codes: &[String],
+) -> sqlx::Result<Vec<(String, i16)>> {
+    sqlx::query_as::<_, (String, i16)>(
+        "SELECT code, scale
+           FROM currencies
+          WHERE (workspace_id IS NULL OR workspace_id = $1) AND code = ANY($2)",
+    )
+    .bind(workspace_id)
+    .bind(codes)
+    .fetch_all(exec)
+    .await
+}
+
 /// Filtros del listado de transacciones.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TransactionFilter {

@@ -7,7 +7,7 @@ use sqlx::{AssertSqlSafe, FromRow, PgExecutor};
 use uuid::Uuid;
 
 use crate::modules::projects::domain::PositionCursor;
-use crate::shared::pagination::Cursor;
+use crate::shared::pagination::{Cursor, PageRequest};
 
 #[derive(Debug, Clone, FromRow)]
 pub struct ProjectRow {
@@ -500,4 +500,133 @@ pub async fn delete_task(
         .execute(exec)
         .await
         .map(|done| done.rows_affected())
+}
+
+/// Varias tareas del workspace a la vez; los ids ajenos o inexistentes se ignoran.
+pub async fn find_tasks(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    ids: &[Uuid],
+) -> sqlx::Result<Vec<TaskRow>> {
+    const SQL: &str = concat!(
+        "SELECT ",
+        task_columns!(),
+        " FROM tasks WHERE workspace_id = $1 AND id = ANY($2)
+         ORDER BY id"
+    );
+    sqlx::query_as::<_, TaskRow>(SQL)
+        .bind(workspace_id)
+        .bind(ids)
+        .fetch_all(exec)
+        .await
+}
+
+// ------------------------------------------- vínculos con transacciones (4b)
+
+/// Vínculo de un proyecto con una transacción de Finance (solo la referencia).
+#[derive(Debug, Clone, FromRow)]
+pub struct ProjectTransactionRow {
+    pub project_id: Uuid,
+    pub transaction_id: Uuid,
+    pub linked_at: DateTime<Utc>,
+    pub linked_by: Option<Uuid>,
+}
+
+/// Vincula la transacción al proyecto. Falla con violación de unicidad si la
+/// transacción ya está vinculada a cualquier proyecto del workspace.
+pub async fn insert_project_transaction(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    transaction_id: Uuid,
+    linked_by: Option<Uuid>,
+) -> sqlx::Result<ProjectTransactionRow> {
+    sqlx::query_as::<_, ProjectTransactionRow>(
+        "INSERT INTO project_transactions (workspace_id, project_id, transaction_id, linked_by)
+         VALUES ($1, $2, $3, $4)
+         RETURNING project_id, transaction_id, linked_at, linked_by",
+    )
+    .bind(workspace_id)
+    .bind(project_id)
+    .bind(transaction_id)
+    .bind(linked_by)
+    .fetch_one(exec)
+    .await
+}
+
+/// Vínculo actual de una transacción, sea cual sea su proyecto.
+pub async fn find_transaction_link(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    transaction_id: Uuid,
+) -> sqlx::Result<Option<ProjectTransactionRow>> {
+    sqlx::query_as::<_, ProjectTransactionRow>(
+        "SELECT project_id, transaction_id, linked_at, linked_by
+           FROM project_transactions
+          WHERE workspace_id = $1 AND transaction_id = $2",
+    )
+    .bind(workspace_id)
+    .bind(transaction_id)
+    .fetch_optional(exec)
+    .await
+}
+
+/// Página de vínculos de un proyecto por `(linked_at, transaction_id)`.
+pub async fn list_project_transactions(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    page: &PageRequest,
+) -> sqlx::Result<Vec<ProjectTransactionRow>> {
+    sqlx::query_as::<_, ProjectTransactionRow>(
+        "SELECT project_id, transaction_id, linked_at, linked_by
+           FROM project_transactions
+          WHERE workspace_id = $1 AND project_id = $2
+            AND ($3::timestamptz IS NULL OR (linked_at, transaction_id) > ($3, $4::uuid))
+          ORDER BY linked_at, transaction_id
+          LIMIT $5",
+    )
+    .bind(workspace_id)
+    .bind(project_id)
+    .bind(page.after_created_at())
+    .bind(page.after_id())
+    .bind(page.fetch_limit())
+    .fetch_all(exec)
+    .await
+}
+
+/// Todas las transacciones vinculadas a un proyecto.
+pub async fn project_transaction_ids(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    project_id: Uuid,
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT transaction_id FROM project_transactions
+          WHERE workspace_id = $1 AND project_id = $2
+          ORDER BY linked_at, transaction_id",
+    )
+    .bind(workspace_id)
+    .bind(project_id)
+    .fetch_all(exec)
+    .await
+}
+
+/// Quita el vínculo de la transacción con ese proyecto; devuelve las filas borradas.
+pub async fn delete_project_transaction(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    transaction_id: Uuid,
+) -> sqlx::Result<u64> {
+    sqlx::query(
+        "DELETE FROM project_transactions
+          WHERE workspace_id = $1 AND project_id = $2 AND transaction_id = $3",
+    )
+    .bind(workspace_id)
+    .bind(project_id)
+    .bind(transaction_id)
+    .execute(exec)
+    .await
+    .map(|done| done.rows_affected())
 }
