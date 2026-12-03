@@ -5,18 +5,23 @@
 //! borrar un proyecto entero, `admin`, porque arrastra en cascada todas sus
 //! tareas (también las de otros miembros). Un editor puede archivarlo.
 
-use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::StatusCode,
+    routing::{delete, get},
+};
 use chrono::NaiveDate;
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
-use crate::api::extractors::{ApiJson, ApiPath, ApiQuery, WorkspaceCtx};
+use crate::api::extractors::{Actor, ApiJson, ApiPath, ApiQuery, WorkspaceCtx};
 use crate::api::state::AppState;
 use crate::modules::identity::application::Role;
 use crate::modules::projects::application::{
-    self as projects, CreateProject, CreateTask, ProjectFilter, ProjectView, TaskFilter,
-    TaskPageRequest, TaskView, UpdateProject, UpdateTask,
+    self as projects, CreateProject, CreateTask, LinkTransaction, LinkedTransactionView,
+    ProjectFilter, ProjectView, TaskFilter, TaskPageRequest, TaskView, UpdateProject, UpdateTask,
 };
 use crate::modules::projects::domain::{
     ProjectSort, ProjectStatus, TaskPriority, TaskSort, TaskStatus,
@@ -358,6 +363,99 @@ pub async fn list_subtasks(
     ))
 }
 
+// ------------------------------------- transacciones vinculadas (Fase 4b)
+
+/// Ruta de un vínculo: `projects/{id}/transactions/{transaction_id}`.
+#[derive(Debug, Deserialize)]
+pub struct LinkPath {
+    id: Uuid,
+    transaction_id: Uuid,
+}
+
+/// Transacciones de Finance vinculadas al proyecto, por orden de vínculo. Los
+/// datos (importes, estado) se leen de Finance en cada consulta.
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{workspace_id}/projects/{id}/transactions", tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Project identifier"),
+        PageQuery
+    ),
+    responses(
+        (status = 200, body = Page<LinkedTransactionView>), (status = 401), (status = 404),
+        (status = 422)
+    )
+)]
+pub async fn list_project_transactions(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<IdPath>,
+    ApiQuery(query): ApiQuery<PageQuery>,
+) -> Result<Json<Page<LinkedTransactionView>>, AppError> {
+    ctx.require(Role::Viewer)?;
+    let page = query.parse()?;
+    Ok(Json(
+        projects::list_project_transactions(&state.db, ctx.workspace_id, path.id, &page).await?,
+    ))
+}
+
+/// Vincula una transacción de Finance al proyecto (solo la referencia). Una
+/// transacción pertenece como mucho a un proyecto. Editor o superior.
+#[utoipa::path(
+    post, path = "/api/v1/workspaces/{workspace_id}/projects/{id}/transactions", tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Project identifier")
+    ),
+    request_body = LinkTransaction,
+    responses(
+        (status = 201, body = LinkedTransactionView), (status = 401), (status = 403),
+        (status = 404, description = "The project does not exist in this workspace"),
+        (status = 409, description = "The transaction is already linked to a project"),
+        (status = 422, description = "Unknown transaction in this workspace, or a reversal")
+    )
+)]
+pub async fn link_transaction(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<IdPath>,
+    ApiJson(body): ApiJson<LinkTransaction>,
+) -> Result<(StatusCode, Json<LinkedTransactionView>), AppError> {
+    ctx.require(Role::Editor)?;
+    let linked_by = match ctx.actor {
+        Actor::User { user_id, .. } => Some(user_id),
+        Actor::ApiKey { .. } => None,
+    };
+    let link =
+        projects::link_transaction(&state.db, ctx.workspace_id, path.id, linked_by, body).await?;
+    Ok((StatusCode::CREATED, Json(link)))
+}
+
+/// Quita el vínculo entre el proyecto y la transacción; la transacción no cambia.
+/// Editor o superior.
+#[utoipa::path(
+    delete, path = "/api/v1/workspaces/{workspace_id}/projects/{id}/transactions/{transaction_id}",
+    tag = "projects",
+    security(("bearer" = [])),
+    params(
+        ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
+        ("id" = Uuid, Path, description = "Project identifier"),
+        ("transaction_id" = Uuid, Path, description = "Linked transaction identifier")
+    ),
+    responses((status = 204), (status = 401), (status = 403), (status = 404))
+)]
+pub async fn unlink_transaction(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiPath(path): ApiPath<LinkPath>,
+) -> Result<StatusCode, AppError> {
+    ctx.require(Role::Editor)?;
+    projects::unlink_transaction(&state.db, ctx.workspace_id, path.id, path.transaction_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Rutas del módulo, todas bajo `/api/v1/workspaces/{workspace_id}`.
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -374,6 +472,14 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/workspaces/{workspace_id}/projects/{id}/tasks",
             get(list_tasks).post(create_task),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/projects/{id}/transactions",
+            get(list_project_transactions).post(link_transaction),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/projects/{id}/transactions/{transaction_id}",
+            delete(unlink_transaction),
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/tasks/{id}",

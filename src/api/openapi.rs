@@ -16,7 +16,7 @@ use crate::modules::finance::application::{
     CategoryView, CurrencyKind, CurrencyView, EntryView, ExchangeRateView, LedgerKind,
     NetWorthConversion, NetWorthView, NewAccount, NewBudget, NewCategory, NewCurrency, NewExchange,
     NewExchangeRate, NewTransaction, NewTransfer, RateUsed, ReverseTransaction, Side,
-    TransactionChanges, TransactionKind, TransactionStatus, TransactionView,
+    TransactionChanges, TransactionKind, TransactionStatus, TransactionSummary, TransactionView,
 };
 use crate::modules::finance::http as finance;
 use crate::modules::identity::application::{
@@ -32,7 +32,8 @@ use crate::modules::pages::application::{
 use crate::modules::pages::domain::blocks::BlockType;
 use crate::modules::pages::http as pages;
 use crate::modules::projects::application::{
-    CreateProject, CreateTask, HourlyRate, ProjectView, TaskView, UpdateProject, UpdateTask,
+    CreateProject, CreateTask, HourlyRate, LinkTransaction, LinkedTransactionView, ProjectView,
+    TaskView, UpdateProject, UpdateTask,
 };
 use crate::modules::projects::domain::{ProjectStatus, TaskPriority, TaskStatus};
 use crate::modules::projects::http as projects;
@@ -83,6 +84,9 @@ use crate::modules::time_tracking::http as time;
         projects::update_task,
         projects::delete_task,
         projects::list_subtasks,
+        projects::list_project_transactions,
+        projects::link_transaction,
+        projects::unlink_transaction,
         time::get_timer,
         time::start_timer,
         time::stop_timer,
@@ -164,6 +168,9 @@ use crate::modules::time_tracking::http as time;
         ProjectStatus,
         TaskStatus,
         TaskPriority,
+        LinkTransaction,
+        LinkedTransactionView,
+        TransactionSummary,
         StartTimer,
         CreateEntry,
         UpdateEntry,

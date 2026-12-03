@@ -5,16 +5,19 @@
 //! tarifa por hora del proyecto (Time Tracking y, en la Fase 4b, la valoración
 //! de horas).
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// Estado de un proyecto, reexportado para quien use la fachada.
 pub use crate::modules::projects::domain::ProjectStatus;
 
+use crate::modules::finance::application::{self as finance, TransactionKind, TransactionSummary};
 use crate::modules::identity::application as identity;
 use crate::modules::projects::domain::{
     PositionCursor, ProjectSort, TaskPriority, TaskSort, TaskStatus, completed_at_after, corrupt,
@@ -22,7 +25,8 @@ use crate::modules::projects::domain::{
     validate_hourly_rate, validate_icon, validate_project_name, validate_task_title,
 };
 use crate::modules::projects::repository::{
-    self as repo, ProjectData, ProjectRow, TaskData, TaskFilterRow, TaskKeyset, TaskRow, TaskScope,
+    self as repo, ProjectData, ProjectRow, ProjectTransactionRow, TaskData, TaskFilterRow,
+    TaskKeyset, TaskRow, TaskScope,
 };
 use crate::shared::errors::AppError;
 use crate::shared::ids::new_id;
@@ -771,26 +775,40 @@ fn project_ref(row: ProjectRow) -> Result<ProjectRef, AppError> {
     })
 }
 
+fn task_ref(row: TaskRow) -> TaskRef {
+    TaskRef {
+        id: row.id,
+        project_id: row.project_id,
+        title: row.title,
+    }
+}
+
 /// Fachada: el proyecto si existe en este workspace; `None` si no existe o es de otro.
+/// Acepta un pool, una conexión o una transacción SQL.
 pub async fn find_project_ref(
-    db: &PgPool,
+    exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
     project_id: Uuid,
 ) -> Result<Option<ProjectRef>, AppError> {
-    repo::find_project(db, workspace_id, project_id)
+    repo::find_project(exec, workspace_id, project_id)
         .await?
         .map(project_ref)
         .transpose()
 }
 
 /// Fachada: varios proyectos del workspace en una sola consulta (por ejemplo,
-/// para valorar las horas de un periodo). Los ids ajenos o inexistentes se omiten.
+/// para valorar las horas de un periodo o resolver enlaces de páginas). Acepta
+/// un pool, una conexión o una transacción SQL. Los ids ajenos o inexistentes
+/// se omiten.
 pub async fn find_project_refs(
-    db: &PgPool,
+    exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
     project_ids: &[Uuid],
 ) -> Result<Vec<ProjectRef>, AppError> {
-    repo::find_projects(db, workspace_id, project_ids)
+    if project_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    repo::find_projects(exec, workspace_id, project_ids)
         .await?
         .into_iter()
         .map(project_ref)
@@ -811,16 +829,209 @@ pub async fn project_hourly_rate(
 }
 
 /// Fachada: la tarea si existe en este workspace; `None` si no existe o es de otro.
+/// Acepta un pool, una conexión o una transacción SQL.
 pub async fn find_task_ref(
-    db: &PgPool,
+    exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
     task_id: Uuid,
 ) -> Result<Option<TaskRef>, AppError> {
-    Ok(repo::find_task(db, workspace_id, task_id)
+    Ok(repo::find_task(exec, workspace_id, task_id)
         .await?
-        .map(|row| TaskRef {
-            id: row.id,
-            project_id: row.project_id,
-            title: row.title,
-        }))
+        .map(task_ref))
+}
+
+/// Fachada: varias tareas del workspace en una sola consulta. Acepta un pool,
+/// una conexión o una transacción SQL. Los ids ajenos o inexistentes se omiten.
+pub async fn find_task_refs(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    task_ids: &[Uuid],
+) -> Result<Vec<TaskRef>, AppError> {
+    if task_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(repo::find_tasks(exec, workspace_id, task_ids)
+        .await?
+        .into_iter()
+        .map(task_ref)
+        .collect())
+}
+
+/// Fachada para Analytics: ids de las transacciones de Finance vinculadas al
+/// proyecto. `NotFound` si el proyecto no existe en el workspace.
+pub async fn linked_transaction_ids(
+    db: &PgPool,
+    workspace_id: Uuid,
+    project_id: Uuid,
+) -> Result<Vec<Uuid>, AppError> {
+    repo::find_project(db, workspace_id, project_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(repo::project_transaction_ids(db, workspace_id, project_id).await?)
+}
+
+// ------------------------------------- vínculos con transacciones (Fase 4b)
+
+/// Datos para vincular una transacción de Finance a un proyecto.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LinkTransaction {
+    /// Transacción del mismo workspace. No puede ser una reversión.
+    pub transaction_id: Uuid,
+}
+
+/// Transacción vinculada a un proyecto. Los datos de la transacción se leen de
+/// Finance en cada consulta: el vínculo no copia importes ni estado.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct LinkedTransactionView {
+    /// Proyecto.
+    pub project_id: Uuid,
+    /// Resumen actual de la transacción (incluye su estado: `reversed` si se revirtió).
+    pub transaction: TransactionSummary,
+    /// Cuándo se vinculó.
+    pub linked_at: DateTime<Utc>,
+    /// Usuario que la vinculó; `null` si fue una API key.
+    pub linked_by: Option<Uuid>,
+}
+
+fn linked_view(
+    row: ProjectTransactionRow,
+    transaction: TransactionSummary,
+) -> LinkedTransactionView {
+    LinkedTransactionView {
+        project_id: row.project_id,
+        transaction,
+        linked_at: row.linked_at,
+        linked_by: row.linked_by,
+    }
+}
+
+/// Transacciones vinculadas a un proyecto, por orden de vínculo y con
+/// paginación por cursor. `NotFound` si el proyecto no es del workspace.
+pub async fn list_project_transactions(
+    db: &PgPool,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    page: &PageRequest,
+) -> Result<Page<LinkedTransactionView>, AppError> {
+    let mut conn = db.acquire().await?;
+    repo::find_project(&mut *conn, workspace_id, project_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let rows = repo::list_project_transactions(&mut *conn, workspace_id, project_id, page).await?;
+    let (rows, next_cursor) = split_page(rows, page.limit, |row| Cursor {
+        created_at: row.linked_at,
+        id: row.transaction_id,
+    });
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.transaction_id).collect();
+    let mut summaries: HashMap<Uuid, TransactionSummary> =
+        finance::transaction_summaries(&mut conn, workspace_id, &ids)
+            .await?
+            .into_iter()
+            .map(|summary| (summary.id, summary))
+            .collect();
+    // Las transacciones no se borran (ADR 0003); si faltara una, se omite.
+    let data = rows
+        .into_iter()
+        .filter_map(|row| {
+            let summary = summaries.remove(&row.transaction_id)?;
+            Some(linked_view(row, summary))
+        })
+        .collect();
+    Ok(Page { data, next_cursor })
+}
+
+/// Vincula una transacción de Finance a un proyecto.
+///
+/// - Proyecto que no es del workspace: 404.
+/// - Transacción inexistente o de otro workspace: 422 en `transaction_id`
+///   (misma convención que las demás referencias del cuerpo, como `assignee_id`).
+/// - Una reversión no se vincula (422): la transacción original ya cuenta, y al
+///   revertirse deja de contar sola.
+/// - Una transacción ya vinculada, a este proyecto o a otro: 409, con el
+///   `project_id` actual en `details`.
+pub async fn link_transaction(
+    db: &PgPool,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    linked_by: Option<Uuid>,
+    input: LinkTransaction,
+) -> Result<LinkedTransactionView, AppError> {
+    let mut conn = db.acquire().await?;
+    repo::find_project(&mut *conn, workspace_id, project_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let transaction = finance::transaction_refs(&mut *conn, workspace_id, &[input.transaction_id])
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| {
+            AppError::invalid_field("transaction_id", "does not exist in this workspace")
+        })?;
+    if transaction.kind == TransactionKind::Reversal {
+        return Err(AppError::invalid_field(
+            "transaction_id",
+            "a reversal cannot be linked; link the original transaction instead",
+        ));
+    }
+    let row = match repo::insert_project_transaction(
+        &mut *conn,
+        workspace_id,
+        project_id,
+        transaction.id,
+        linked_by,
+    )
+    .await
+    {
+        Ok(row) => row,
+        Err(err) if is_unique_violation(&err) => {
+            let current = repo::find_transaction_link(&mut *conn, workspace_id, transaction.id)
+                .await?
+                .map(|link| link.project_id);
+            let message = if current == Some(project_id) {
+                "this transaction is already linked to this project"
+            } else {
+                "this transaction is already linked to another project"
+            };
+            return Err(AppError::ConflictWith {
+                message: message.to_owned(),
+                details: serde_json::json!({ "project_id": current }),
+            });
+        }
+        // El proyecto se borró entre la comprobación y la escritura.
+        Err(err) if is_foreign_key_violation(&err) => return Err(AppError::NotFound),
+        Err(err) => return Err(err.into()),
+    };
+    let summary = finance::transaction_summaries(&mut conn, workspace_id, &[transaction.id])
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(AppError::NotFound)?;
+    Ok(linked_view(row, summary))
+}
+
+/// Quita el vínculo entre el proyecto y la transacción. La transacción no se
+/// toca. `NotFound` si el proyecto no es del workspace o no tiene ese vínculo.
+pub async fn unlink_transaction(
+    db: &PgPool,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    transaction_id: Uuid,
+) -> Result<(), AppError> {
+    match repo::delete_project_transaction(db, workspace_id, project_id, transaction_id).await? {
+        0 => Err(AppError::NotFound),
+        _ => Ok(()),
+    }
+}
+
+fn is_unique_violation(err: &sqlx::Error) -> bool {
+    err.as_database_error()
+        .and_then(|db| db.code())
+        .is_some_and(|code| code == "23505")
+}
+
+fn is_foreign_key_violation(err: &sqlx::Error) -> bool {
+    err.as_database_error()
+        .and_then(|db| db.code())
+        .is_some_and(|code| code == "23503")
 }
