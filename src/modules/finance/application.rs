@@ -1901,28 +1901,177 @@ pub async fn transaction_summary(
     id: Uuid,
 ) -> Result<Option<TransactionSummary>, AppError> {
     let mut conn = db.acquire().await?;
-    let Some(row) = repo::find_transaction(&mut *conn, workspace_id, id).await? else {
-        return Ok(None);
-    };
+    Ok(transaction_summaries(&mut conn, workspace_id, &[id])
+        .await?
+        .into_iter()
+        .next())
+}
+
+/// Fachada: resúmenes de varias transacciones del workspace con un número fijo
+/// de consultas (cabeceras, asientos y divisas), sin importar cuántos ids haya.
+/// Los ids ajenos o inexistentes se omiten. Orden: `occurred_at` descendente.
+pub async fn transaction_summaries(
+    conn: &mut PgConnection,
+    workspace_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<TransactionSummary>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = repo::find_transactions(&mut *conn, workspace_id, ids).await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let found: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let currencies = Currencies::load(&mut *conn, workspace_id).await?;
-    let mut debits: BTreeMap<String, Decimal> = BTreeMap::new();
-    for entry in repo::entries_for(&mut *conn, workspace_id, &[id]).await? {
+    let mut debits: HashMap<Uuid, BTreeMap<String, Decimal>> = HashMap::new();
+    for entry in repo::entries_for(&mut *conn, workspace_id, &found).await? {
         if entry.side == Side::Debit.as_str() {
-            *debits.entry(entry.currency).or_default() += entry.amount;
+            *debits
+                .entry(entry.transaction_id)
+                .or_default()
+                .entry(entry.currency)
+                .or_default() += entry.amount;
         }
     }
-    let kind = parse_db(&row.kind, TransactionKind::parse)?;
-    Ok(Some(TransactionSummary {
-        id: row.id,
-        kind,
-        status: parse_db(&row.status, TransactionStatus::parse)?,
-        occurred_at: row.occurred_at,
-        title: row.description.unwrap_or_else(|| kind.as_str().to_owned()),
-        amounts: debits
-            .iter()
-            .map(|(currency, amount)| format!("{} {currency}", currencies.fmt(*amount, currency)))
-            .collect(),
-    }))
+    rows.into_iter()
+        .map(|row| {
+            let kind = parse_db(&row.kind, TransactionKind::parse)?;
+            let amounts = debits
+                .get(&row.id)
+                .map(|by_currency| {
+                    by_currency
+                        .iter()
+                        .map(|(currency, amount)| {
+                            format!("{} {currency}", currencies.fmt(*amount, currency))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(TransactionSummary {
+                id: row.id,
+                kind,
+                status: parse_db(&row.status, TransactionStatus::parse)?,
+                occurred_at: row.occurred_at,
+                title: row.description.unwrap_or_else(|| kind.as_str().to_owned()),
+                amounts,
+            })
+        })
+        .collect()
+}
+
+/// Referencia mínima a una transacción: lo necesario para validar un vínculo o
+/// mostrar una mención, sin importes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransactionRef {
+    /// Identificador.
+    pub id: Uuid,
+    /// Tipo.
+    pub kind: TransactionKind,
+    /// Estado.
+    pub status: TransactionStatus,
+    /// Cuándo ocurrió.
+    pub occurred_at: DateTime<Utc>,
+    /// Título para mostrar: la descripción o el tipo.
+    pub title: String,
+}
+
+/// Fachada: referencias de varias transacciones del workspace en **una**
+/// consulta. Acepta un pool, una conexión o una transacción SQL. Los ids ajenos
+/// o inexistentes se omiten.
+pub async fn transaction_refs(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<TransactionRef>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    repo::transaction_refs(exec, workspace_id, ids)
+        .await?
+        .into_iter()
+        .map(|row| {
+            let kind = parse_db(&row.kind, TransactionKind::parse)?;
+            Ok(TransactionRef {
+                id: row.id,
+                kind,
+                status: parse_db(&row.status, TransactionStatus::parse)?,
+                occurred_at: row.occurred_at,
+                title: row.description.unwrap_or_else(|| kind.as_str().to_owned()),
+            })
+        })
+        .collect()
+}
+
+/// Datos de una transacción para la economía de un proyecto (Analytics).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransactionEconomics {
+    /// Identificador.
+    pub id: Uuid,
+    /// Tipo.
+    pub kind: TransactionKind,
+    /// Estado: una transacción `reversed` ya no cuenta.
+    pub status: TransactionStatus,
+    /// Cuándo ocurrió.
+    pub occurred_at: DateTime<Utc>,
+    /// Ingreso por divisa: créditos menos débitos en la cuenta de ingresos.
+    pub income: BTreeMap<String, Decimal>,
+    /// Gasto por divisa: débitos menos créditos en la cuenta de gastos.
+    pub expense: BTreeMap<String, Decimal>,
+}
+
+/// Fachada para Analytics: tipo, estado, fecha e importes de ingresos y gastos
+/// por divisa de varias transacciones del workspace, en **una** consulta (sin
+/// N+1). Transferencias, cambios y aperturas devuelven mapas vacíos: no son
+/// ingreso ni gasto. Los ids ajenos o inexistentes se omiten.
+pub async fn transactions_for_economics(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<TransactionEconomics>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut found: Vec<TransactionEconomics> = Vec::new();
+    for row in repo::economics(exec, workspace_id, ids).await? {
+        if found.last().is_none_or(|last| last.id != row.id) {
+            found.push(TransactionEconomics {
+                id: row.id,
+                kind: parse_db(&row.kind, TransactionKind::parse)?,
+                status: parse_db(&row.status, TransactionStatus::parse)?,
+                occurred_at: row.occurred_at,
+                income: BTreeMap::new(),
+                expense: BTreeMap::new(),
+            });
+        }
+        let (Some(current), Some(currency)) = (found.last_mut(), row.currency) else {
+            continue;
+        };
+        if !row.income.is_zero() {
+            current.income.insert(currency.clone(), row.income);
+        }
+        if !row.expense.is_zero() {
+            current.expense.insert(currency, row.expense);
+        }
+    }
+    Ok(found)
+}
+
+/// Fachada: decimales de cada divisa visible en el workspace (catálogo global o
+/// propia). Los códigos desconocidos no aparecen en el resultado.
+pub async fn currency_scales(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    codes: &[String],
+) -> Result<BTreeMap<String, u32>, AppError> {
+    if codes.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    repo::currency_scales(exec, workspace_id, codes)
+        .await?
+        .into_iter()
+        .map(|(code, scale)| Ok((code, u32::try_from(scale).map_err(AppError::internal)?)))
+        .collect()
 }
 
 /// Fachada para Projects y Pages: `Some` si la cuenta existe en el workspace.
@@ -1941,4 +2090,30 @@ pub async fn account_summary(
         currency: row.currency,
         archived: row.archived_at.is_some(),
     }))
+}
+
+/// Fachada: varias cuentas del workspace en **una** consulta, sin calcular
+/// saldos. Acepta un pool, una conexión o una transacción SQL. Los ids ajenos o
+/// inexistentes se omiten.
+pub async fn account_summaries(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<AccountSummary>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    repo::account_refs(exec, workspace_id, ids)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(AccountSummary {
+                id: row.id,
+                name: row.name,
+                kind: parse_db(&row.kind, AccountKind::parse)?,
+                currency: row.currency,
+                archived: row.archived_at.is_some(),
+            })
+        })
+        .collect()
 }
