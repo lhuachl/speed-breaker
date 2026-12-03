@@ -357,6 +357,27 @@ impl ProjectFields {
     }
 }
 
+/// La divisa de la tarifa debe existir para el workspace (catálogo global o
+/// propia), o la valoración de horas usaría una divisa que Finance no conoce.
+async fn ensure_rate_currency_visible(
+    db: &PgPool,
+    workspace_id: Uuid,
+    data: &ProjectData,
+) -> Result<(), AppError> {
+    let Some(code) = &data.hourly_rate_currency else {
+        return Ok(());
+    };
+    let visible = finance::currency_scales(db, workspace_id, std::slice::from_ref(code)).await?;
+    if visible.contains_key(code) {
+        Ok(())
+    } else {
+        Err(AppError::invalid_field(
+            "hourly_rate.currency",
+            "unknown currency in this workspace",
+        ))
+    }
+}
+
 /// Crea un proyecto en el workspace.
 pub async fn create_project(
     db: &PgPool,
@@ -374,6 +395,7 @@ pub async fn create_project(
         icon: input.icon,
     }
     .validate()?;
+    ensure_rate_currency_visible(db, workspace_id, &data).await?;
     let row = repo::insert_project(db, workspace_id, new_id(), &data).await?;
     project_view(row)
 }
@@ -445,6 +467,7 @@ pub async fn update_project(
         icon: changes.icon.unwrap_or(current.icon),
     }
     .validate()?;
+    ensure_rate_currency_visible(db, workspace_id, &data).await?;
     let row = repo::update_project(&mut *tx, workspace_id, id, &data).await?;
     tx.commit().await?;
     project_view(row)
