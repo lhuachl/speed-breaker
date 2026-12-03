@@ -597,6 +597,18 @@ pub async fn is_member(db: &PgPool, workspace_id: Uuid, user_id: Uuid) -> Result
         .is_some())
 }
 
+/// Fachada: rol de `user_id` en el workspace, o `None` si no es miembro.
+pub async fn member_role(
+    db: &PgPool,
+    workspace_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<Role>, AppError> {
+    repo::membership_role(db, workspace_id, user_id)
+        .await?
+        .map(|raw| parse_role(&raw))
+        .transpose()
+}
+
 /// Rol actual de un miembro objetivo. Un objetivo que no es miembro es `NotFound`.
 async fn target_role(db: &PgPool, workspace_id: Uuid, target: Uuid) -> Result<Role, AppError> {
     let raw = repo::membership_role(db, workspace_id, target)

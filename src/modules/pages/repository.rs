@@ -766,7 +766,12 @@ pub async fn search(
          SELECT p.id, p.parent_id, p.title, p.icon,
                 (2 * coalesce(t.rank, 0) + coalesce(bh.rank, 0))::float8 AS rank,
                 CASE WHEN bh.body IS NULL THEN NULL
-                     ELSE ts_headline('simple', bh.body, q.query,
+                     -- El texto se escapa como HTML antes de marcar los términos:
+                     -- el fragmento es HTML seguro con solo las etiquetas <b>.
+                     ELSE ts_headline('simple',
+                                      replace(replace(replace(replace(bh.body,
+                                          '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), '\"', '&quot;'),
+                                      q.query,
                                       'MaxWords=24, MinWords=8, MaxFragments=1')
                 END AS snippet
          FROM pages p
