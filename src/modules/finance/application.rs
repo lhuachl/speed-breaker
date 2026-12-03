@@ -1,6 +1,6 @@
 //! Casos de uso de Finance y fachada pública del módulo.
 //!
-//! Todo movimiento de dinero pasa por [`post`]: valida que el plan de asientos
+//! Todo movimiento de dinero pasa por la función interna `post`: valida que el plan de asientos
 //! cuadre por divisa, escribe la cabecera y sus asientos en la misma transacción
 //! de base de datos y la base vuelve a comprobarlo al hacer commit (ADR 0003).
 //! Las operaciones que crean movimientos respetan `Idempotency-Key` (ADR 0009).
