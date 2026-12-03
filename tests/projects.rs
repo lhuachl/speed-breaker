@@ -106,6 +106,8 @@ async fn project_input_is_validated(db: PgPool) {
         json!({ "name": "X", "start_date": "2026-12-10", "due_date": "2026-12-01" }),
         json!({ "name": "X", "hourly_rate": { "amount": "10", "currency": "usd" } }),
         json!({ "name": "X", "hourly_rate": { "amount": "-1", "currency": "USD" } }),
+        // Bien formada, pero no existe ni en el catálogo global ni en el workspace.
+        json!({ "name": "X", "hourly_rate": { "amount": "10", "currency": "ZZZ" } }),
         json!({ "name": "X", "color": "blue" }),
         json!({ "name": "X", "status": "paused" }),
         json!({ "name": "X", "owner": "me" }),
