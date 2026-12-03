@@ -3,3 +3,4 @@
 
 pub mod identity;
 pub mod projects;
+pub mod time_tracking;

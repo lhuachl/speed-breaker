@@ -21,6 +21,11 @@ use crate::modules::projects::application::{
 };
 use crate::modules::projects::domain::{ProjectStatus, TaskPriority, TaskStatus};
 use crate::modules::projects::http as projects;
+use crate::modules::time_tracking::application::{
+    CreateEntry, DayTotalView, ProjectTotalView, StartTimer, TimeEntryView, TimeSummary,
+    TimerState, UpdateEntry,
+};
+use crate::modules::time_tracking::http as time;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -63,6 +68,15 @@ use crate::modules::projects::http as projects;
         projects::update_task,
         projects::delete_task,
         projects::list_subtasks,
+        time::get_timer,
+        time::start_timer,
+        time::stop_timer,
+        time::list_entries,
+        time::create_entry,
+        time::get_entry,
+        time::update_entry,
+        time::delete_entry,
+        time::get_summary,
     ),
     components(schemas(
         identity::RegisterRequest,
@@ -93,13 +107,22 @@ use crate::modules::projects::http as projects;
         ProjectStatus,
         TaskStatus,
         TaskPriority,
+        StartTimer,
+        CreateEntry,
+        UpdateEntry,
+        TimeEntryView,
+        TimerState,
+        TimeSummary,
+        ProjectTotalView,
+        DayTotalView,
     )),
     modifiers(&BearerAuth),
     tags(
         (name = "identity", description = "Cuentas, sesiones y Google OAuth"),
         (name = "workspaces", description = "Workspaces, miembros e invitaciones"),
         (name = "api-keys", description = "Claves de API por workspace"),
-        (name = "projects", description = "Proyectos, tareas y subtareas")
+        (name = "projects", description = "Proyectos, tareas y subtareas"),
+        (name = "time", description = "Temporizador, entradas de tiempo y resumen de horas")
     )
 )]
 /// Documento OpenAPI de la API, generado con `utoipa`.
