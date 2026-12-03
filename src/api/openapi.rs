@@ -106,6 +106,7 @@ use crate::modules::time_tracking::http as time;
         pages::get_blocks,
         pages::patch_blocks,
         pages::list_backlinks,
+        pages::list_entity_backlinks,
         pages::create_link,
         pages::delete_link,
         pages::search,

@@ -1149,15 +1149,59 @@ pub async fn backlinks(
     repo::find_page(&mut *conn, workspace_id, page_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let rows =
-        repo::list_backlinks(&mut *conn, workspace_id, PAGE_ENTITY_TYPE, page_id, page).await?;
+    backlinks_to(
+        &mut conn,
+        targets,
+        workspace_id,
+        PAGE_ENTITY_TYPE,
+        page_id,
+        page,
+    )
+    .await
+}
+
+/// Entidades que enlazan o mencionan una entidad de cualquier tipo registrado
+/// (por ejemplo, las páginas que mencionan un proyecto). Mismas reglas que
+/// [`backlinks`]. Tipo no registrado: 422 en `type`; entidad que no existe en
+/// el workspace: 404.
+pub async fn entity_backlinks(
+    db: &PgPool,
+    targets: &LinkTargets,
+    workspace_id: Uuid,
+    target: &EntityRef,
+    page: &PageRequest,
+) -> Result<Page<BacklinkView>, AppError> {
+    let mut conn = db.acquire().await?;
+    targets
+        .resolve(&mut conn, workspace_id, "type", target)
+        .await?;
+    backlinks_to(
+        &mut conn,
+        targets,
+        workspace_id,
+        &target.entity_type,
+        target.id,
+        page,
+    )
+    .await
+}
+
+async fn backlinks_to(
+    conn: &mut PgConnection,
+    targets: &LinkTargets,
+    workspace_id: Uuid,
+    target_type: &str,
+    target_id: Uuid,
+    page: &PageRequest,
+) -> Result<Page<BacklinkView>, AppError> {
+    let rows = repo::list_backlinks(&mut *conn, workspace_id, target_type, target_id, page).await?;
     let (rows, next_cursor) = split_page(rows, page.limit, |row| Cursor {
         created_at: row.created_at,
         id: row.id,
     });
     let resolved = targets
         .resolve_all(
-            &mut conn,
+            &mut *conn,
             workspace_id,
             rows.iter()
                 .map(|row| (row.source_type.clone(), row.source_id)),
