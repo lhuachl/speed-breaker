@@ -1,10 +1,10 @@
 # Atajos de desarrollo. `make help` lista los objetivos.
 
 .DEFAULT_GOAL := help
-.PHONY: help up down run test test-quick lint fmt docs docker
+.PHONY: help up down run test test-quick test-categories coverage security lint fmt docs docker
 
 help: ## Muestra esta ayuda
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
 
 up: ## Levanta PostgreSQL y Mailpit de desarrollo
 	docker compose up -d db mailpit
@@ -15,12 +15,25 @@ down: ## Detiene los servicios de desarrollo
 run: ## Arranca la API (lee .env)
 	cargo run
 
-test: ## Formato, clippy y pruebas; genera el informe en reports/tests/
+test: ## Formato, clippy y pruebas; informe por categoría en reports/tests/
 	python3 -m unittest discover -s scripts/tests -q
 	./scripts/test-report.sh
 
 test-quick: ## Solo las pruebas, sin informe
 	cargo test
+
+test-categories: ## Reparto de pruebas por categoría (tests/categories.toml), sin ejecutarlas
+	@mkdir -p reports/tests
+	@cargo test -- --list >reports/tests/list.txt 2>&1 || { cat reports/tests/list.txt; exit 1; }
+	@python3 scripts/render_test_report.py --classify-list reports/tests/list.txt
+
+coverage: ## Cobertura con cargo-llvm-cov (HTML, lcov y resumen en reports/coverage/)
+	./scripts/coverage.sh
+
+security: ## cargo audit, cargo deny y gitleaks, como el workflow de seguridad
+	ignores="$$(python3 scripts/advisory_ignores.py)" && cargo audit --deny warnings $$ignores
+	cargo deny --locked check
+	gitleaks git --redact --no-banner --config .gitleaks.toml .
 
 lint: ## Clippy con warnings como errores
 	cargo clippy --all-targets -- -D warnings
