@@ -4,11 +4,14 @@
 #   - latest.md / latest.json            último informe
 #   - test-report-<fecha UTC>.md        histórico (se conservan los últimos 20)
 #
+# Cada prueba aparece agrupada por categoría según tests/categories.toml; una
+# prueba sin categoría hace fallar la verificación.
+#
 # El código de salida es distinto de 0 si falla cualquier verificación, así que
 # sirve igual en local (`make test`) que en CI.
 set -uo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 export DATABASE_URL="${DATABASE_URL:-postgres://speed:speed@localhost:5432/speed_breaker}"
 OUT_DIR="${TEST_REPORT_DIR:-reports/tests}"
@@ -43,7 +46,8 @@ python3 scripts/render_test_report.py \
     --clippy-status "$clippy_status" \
     --docs-status "$docs_status" \
     --test-status "$test_status" \
-    --duration "$((finished - started))"
+    --duration "$((finished - started))" \
+    --require-categories
 report_status=$?
 
 if (( fmt_status != 0 || clippy_status != 0 || docs_status != 0 || test_status != 0 || report_status != 0 )); then
