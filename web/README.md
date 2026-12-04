@@ -12,27 +12,27 @@ cargo run                    # API en http://localhost:8080 (APP_BASE_URL=http:/
 make web-dev                 # web en http://localhost:4321 (API_URL, por defecto http://localhost:8080)
 ```
 
-| Variable | Por defecto | Uso |
-|---|---|---|
-| `API_URL` | `http://localhost:8080` | Origen de la API Rust (en Docker, `http://app:8080`) |
-| `HOST`, `PORT` | `127.0.0.1`, `4321` | Dónde escucha la web (`0.0.0.0` en la imagen) |
-| `TRUST_FORWARDED_FOR` | `false` | `true` detrás de Caddy: reenvía la IP del cliente a la API |
-| `REFRESH_TOKEN_TTL_SECONDS` | `1209600` | Vida de la cookie del refresh token (igual que en la API) |
+| Variable                    | Por defecto             | Uso                                                        |
+| --------------------------- | ----------------------- | ---------------------------------------------------------- |
+| `API_URL`                   | `http://localhost:8080` | Origen de la API Rust (en Docker, `http://app:8080`)       |
+| `HOST`, `PORT`              | `127.0.0.1`, `4321`     | Dónde escucha la web (`0.0.0.0` en la imagen)              |
+| `TRUST_FORWARDED_FOR`       | `false`                 | `true` detrás de Caddy: reenvía la IP del cliente a la API |
+| `REFRESH_TOKEN_TTL_SECONDS` | `1209600`               | Vida de la cookie del refresh token (igual que en la API)  |
 
 `astro dev` se queda en segundo plano: `pnpm exec astro dev stop` lo para.
 
 ## Comandos
 
-| Comando | Qué hace |
-|---|---|
-| `pnpm check` | `astro check` (tipos, también en `.astro`) y Biome |
-| `pnpm format` | Biome con `--write` |
-| `pnpm test` | Vitest (unitarias y de componentes) |
-| `pnpm build` | Build de producción (`dist/server/entry.mjs`) |
-| `pnpm gen:api` | `schema.d.ts` desde `src/lib/api/openapi.json` |
-| `make openapi` (raíz) | Regenera `openapi.json` desde la API y luego `schema.d.ts` |
-| `make web-e2e` (raíz) | Playwright contra API + web + PostgreSQL + Mailpit en Docker |
-| `E2E_BASE_URL=http://127.0.0.1:4321 pnpm e2e` | Playwright contra un stack ya en marcha |
+| Comando                                       | Qué hace                                                     |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| `pnpm check`                                  | `astro check` (tipos, también en `.astro`) y Biome           |
+| `pnpm format`                                 | Biome con `--write`                                          |
+| `pnpm test`                                   | Vitest (unitarias y de componentes)                          |
+| `pnpm build`                                  | Build de producción (`dist/server/entry.mjs`)                |
+| `pnpm gen:api`                                | `schema.d.ts` desde `src/lib/api/openapi.json`               |
+| `make openapi` (raíz)                         | Regenera `openapi.json` desde la API y luego `schema.d.ts`   |
+| `make web-e2e` (raíz)                         | Playwright contra API + web + PostgreSQL + Mailpit en Docker |
+| `E2E_BASE_URL=http://127.0.0.1:4321 pnpm e2e` | Playwright contra un stack ya en marcha                      |
 
 Biome se ejecuta con su configuración por defecto (`biome.json` está protegido) y opciones en la línea de comandos, en `package.json`: Tailwind en CSS, sin formatear el JSON del contrato y sin las reglas de variables sin usar, que ya cubre TypeScript (`noUnusedLocals`) también en `.astro`.
 
@@ -94,7 +94,9 @@ const { ws = "" } = Astro.params;
 // src/features/projects/ProjectsScreen.tsx
 import { island } from "@/components/shell/Providers";
 
-function ProjectsScreen({ ws }: { ws: string }) { /* … */ }
+function ProjectsScreen({ ws }: { ws: string }) {
+	/* … */
+}
 
 export default island(ProjectsScreen); // QueryClient compartido + TooltipProvider
 ```
@@ -121,7 +123,10 @@ export function useAccounts(ws: string) {
 			fetchAllPages((cursor) =>
 				unwrap(
 					api.GET("/workspaces/{workspace_id}/finance/accounts", {
-						params: { path: { workspace_id: ws }, query: { limit: 100, ...(cursor ? { cursor } : {}) } },
+						params: {
+							path: { workspace_id: ws },
+							query: { limit: 100, ...(cursor ? { cursor } : {}) },
+						},
 					}),
 				),
 			),
@@ -163,7 +168,13 @@ import { WalletIcon } from "lucide-react";
 import type { CommandProvider } from "@/components/shell/commands";
 
 export const commands: CommandProvider = ({ ws }) => [
-	{ id: "finance.accounts", group: "Finanzas", label: "Ver cuentas", icon: WalletIcon, href: `/w/${ws}/finanzas/cuentas` },
+	{
+		id: "finance.accounts",
+		group: "Finanzas",
+		label: "Ver cuentas",
+		icon: WalletIcon,
+		href: `/w/${ws}/finanzas/cuentas`,
+	},
 ];
 ```
 
