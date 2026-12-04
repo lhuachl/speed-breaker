@@ -128,7 +128,10 @@ export function ApiKeysSection({ ws, role }: SectionProps) {
 						<caption className="sr-only">API keys del workspace</caption>
 						<thead>
 							<tr className="border-b border-rule">
-								<th scope="col" className="label-caps py-2 pr-3">
+								<th
+									scope="col"
+									className="label-caps w-[50%] py-2 pr-3 md:w-[36%]"
+								>
 									Nombre
 								</th>
 								<th scope="col" className="label-caps px-3 py-2">

@@ -81,7 +81,7 @@ function OnboardingScreen({ ws }: { ws: string }) {
 		<div className="grid gap-8 p-4 sm:p-7 xl:grid-cols-[minmax(0,1fr)_320px]">
 			<div className="flex min-w-0 flex-col gap-7">
 				<div className="flex flex-col gap-3">
-					<h1 className="display text-[64px] leading-[0.82] sm:text-[96px]">
+					<h1 className="display text-[64px] leading-[0.9] sm:text-[96px] sm:leading-[0.82]">
 						Primeros pasos
 					</h1>
 					<p className="max-w-[60ch] text-paper-2">
@@ -89,6 +89,27 @@ function OnboardingScreen({ ws }: { ws: string }) {
 						su tarifa y el temporizador midiendo: desde ahí, Speed-Breaker te
 						dice cuánto vale cada hora.
 					</p>
+				</div>
+
+				{/* Móvil y tablet: el progreso, compacto, antes de los pasos. */}
+				<div className="flex max-w-[760px] flex-col gap-2 xl:hidden">
+					<div className="flex items-center justify-between gap-4">
+						<p className="text-sm text-paper-2">
+							<span className="tabular font-semibold text-paper">
+								{ready ? done : 0}/{total}
+							</span>{" "}
+							pasos hechos
+						</p>
+						<Button
+							variant="ghost"
+							size="sm"
+							className="-mr-3"
+							onClick={dismiss}
+						>
+							{finished ? "Ir a Hoy" : "Saltar la guía"}
+						</Button>
+					</div>
+					<ProgressCells facts={data.facts} />
 				</div>
 
 				{finished && ready ? <Finished ws={ws} onClose={dismiss} /> : null}
@@ -140,7 +161,7 @@ function OnboardingScreen({ ws }: { ws: string }) {
 
 			<aside
 				aria-label="Progreso"
-				className="flex flex-col gap-4 self-start border border-rule p-[18px] xl:sticky xl:top-[88px]"
+				className="hidden flex-col gap-4 self-start border border-rule p-[18px] xl:sticky xl:top-[88px] xl:flex"
 			>
 				<p className="flex items-end gap-3">
 					<span
@@ -157,7 +178,7 @@ function OnboardingScreen({ ws }: { ws: string }) {
 						? "Ya estás midiendo: proyecto con tarifa y tiempo en marcha. Lo demás puede esperar."
 						: "Lo esencial es el proyecto y el temporizador. La cuenta es opcional."}
 				</p>
-				<Button variant="ghost" className="self-start" onClick={dismiss}>
+				<Button variant="ghost" className="-ml-4 self-start" onClick={dismiss}>
 					{finished ? "Ir a Hoy" : "Saltar la guía"}
 				</Button>
 				<p className="text-xs text-paper-3">

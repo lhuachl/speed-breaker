@@ -1,4 +1,4 @@
-import { UserPlusIcon } from "lucide-react";
+import { UserMinusIcon, UserPlusIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ErrorNotice } from "@/components/states/ErrorNotice";
@@ -122,7 +122,10 @@ export function MembersSection({ ws, me, role }: SectionProps) {
 						</caption>
 						<thead>
 							<tr className="border-b border-rule">
-								<th scope="col" className="label-caps py-2 pr-3">
+								<th
+									scope="col"
+									className="label-caps w-[48%] py-2 pr-3 md:w-[40%]"
+								>
 									Miembro
 								</th>
 								<th scope="col" className="label-caps px-3 py-2">
@@ -179,7 +182,7 @@ export function MembersSection({ ws, me, role }: SectionProps) {
 												>
 													<SelectTrigger
 														size="sm"
-														className="w-[8.5rem]"
+														className="w-[7.5rem] sm:w-[8.5rem]"
 														aria-label={`Rol de ${member.display_name}`}
 													>
 														<SelectValue />
@@ -211,7 +214,8 @@ export function MembersSection({ ws, me, role }: SectionProps) {
 														}}
 														aria-label={`Quitar a ${member.display_name}`}
 													>
-														Quitar
+														<UserMinusIcon aria-hidden="true" />
+														<span className="hidden sm:inline">Quitar</span>
 													</Button>
 												) : null}
 											</td>

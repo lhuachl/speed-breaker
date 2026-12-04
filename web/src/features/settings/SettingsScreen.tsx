@@ -1,4 +1,5 @@
 import { LockIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { island } from "@/components/shell/Providers";
 import { ErrorNotice } from "@/components/states/ErrorNotice";
 import { WorkspaceMissing } from "@/components/states/WorkspaceMissing";
@@ -113,10 +114,26 @@ function SettingsNav({
 	role: Role | null;
 }) {
 	const admin = canAdminister(role);
+	const row = useRef<HTMLDivElement>(null);
+
+	// En la fila desplazable (móvil), la sección actual queda a la vista.
+	useEffect(() => {
+		const scroller = row.current;
+		const active = scroller?.querySelector<HTMLElement>(
+			'[aria-current="page"]',
+		);
+		if (!scroller || !active || scroller.scrollWidth <= scroller.clientWidth)
+			return;
+		scroller.scrollLeft = active.offsetLeft - scroller.offsetLeft - 16;
+	}, []);
+
 	return (
 		<nav aria-label="Ajustes" className="min-w-0">
 			{/* Móvil: una fila que se desplaza dentro de sí misma; escritorio: columna por grupos. */}
-			<div className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-col lg:gap-6 lg:overflow-visible lg:px-0 lg:pb-0">
+			<div
+				ref={row}
+				className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-col lg:gap-6 lg:overflow-visible lg:px-0 lg:pb-0"
+			>
 				{SETTINGS_NAV.map((group) => (
 					<div
 						key={group.label}

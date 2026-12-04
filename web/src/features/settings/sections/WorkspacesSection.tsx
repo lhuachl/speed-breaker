@@ -77,7 +77,10 @@ export function WorkspacesSection({ ws, me }: SectionProps) {
 					</caption>
 					<thead>
 						<tr className="border-b border-rule">
-							<th scope="col" className="label-caps py-2 pr-3">
+							<th
+								scope="col"
+								className="label-caps w-[50%] py-2 pr-3 md:w-[40%]"
+							>
 								Workspace
 							</th>
 							<th scope="col" className="label-caps px-3 py-2">

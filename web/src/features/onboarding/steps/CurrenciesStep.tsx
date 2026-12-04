@@ -108,7 +108,7 @@ export function CurrenciesStep(props: StepProps) {
 			) : (
 				<Button
 					variant="link"
-					className="self-start"
+					className="self-start has-[>svg]:px-0"
 					onClick={() => setAdding(true)}
 				>
 					<PlusIcon aria-hidden="true" />

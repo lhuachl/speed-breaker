@@ -184,7 +184,7 @@ function InvitationTable({
 					<th scope="col" className="w-8 py-2 pr-1.5">
 						<span className="sr-only">Estado</span>
 					</th>
-					<th scope="col" className="label-caps px-1.5 py-2">
+					<th scope="col" className="label-caps w-[55%] px-1.5 py-2 md:w-[42%]">
 						Email
 					</th>
 					<th scope="col" className="label-caps px-3 py-2">
