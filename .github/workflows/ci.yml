@@ -1,5 +1,9 @@
 # Verificación continua: formato, clippy, rustdoc y todas las pruebas contra
-# PostgreSQL, con el informe de pruebas como artefacto y en el resumen del job.
+# PostgreSQL, con el informe de pruebas (agrupado por categoría) como artefacto
+# y en el resumen del job. En paralelo mide la cobertura con cargo-llvm-cov.
+#
+# Las acciones de terceros van fijadas por SHA de commit (con la versión en un
+# comentario); Dependabot las mantiene al día (.github/dependabot.yml).
 name: CI
 
 on:
@@ -42,17 +46,20 @@ jobs:
           --health-retries 30
 
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Toolchain de Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          components: rustfmt, clippy
+          persist-credentials: false
+
+      # rustup viene en la imagen del runner; la versión la fija rust-toolchain.toml.
+      - name: Toolchain de Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustc --version
 
       - name: Caché de cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Pruebas del generador de informes
+      - name: Pruebas de los scripts (informe, categorías, avisos)
         run: python3 -m unittest discover -s scripts/tests -q
 
       - name: Verificar y generar el informe de pruebas
@@ -69,12 +76,73 @@ jobs:
 
       - name: Subir el informe como artefacto
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-report-${{ github.run_number }}
           path: |
             reports/tests/latest.md
             reports/tests/latest.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  coverage:
+    name: Cobertura (cargo-llvm-cov)
+    # En una release (workflow_call desde un tag) no aporta nada nuevo.
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: speed
+          POSTGRES_PASSWORD: speed
+          POSTGRES_DB: speed_breaker
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U speed -d speed_breaker"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain de Rust con llvm-tools
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy,llvm-tools-preview
+          rustc --version
+
+      - name: Caché de cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Instalar cargo-llvm-cov
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: cargo-llvm-cov@0.9.3
+
+      - name: Medir la cobertura
+        run: ./scripts/coverage.sh
+
+      - name: Publicar la cobertura en el resumen del job
+        if: always()
+        run: |
+          if [ -f reports/coverage/summary.md ]; then
+            cat reports/coverage/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No se generó el resumen de cobertura." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Subir lcov y HTML como artefacto
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ github.run_number }}
+          path: reports/coverage/
           if-no-files-found: warn
           retention-days: 30
 
@@ -85,10 +153,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Construir la imagen de producción
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: false
