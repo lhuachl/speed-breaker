@@ -119,7 +119,7 @@ pub async fn create_page(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Page identifier")
     ),
-    responses((status = 200, body = PageView), (status = 401), (status = 404))
+    responses((status = 200, body = PageView), (status = 401), (status = 404), (status = 422))
 )]
 pub async fn get_page(
     State(state): State<AppState>,
@@ -176,7 +176,7 @@ pub async fn update_page(
         ("id" = Uuid, Path, description = "Page identifier"),
         DeleteQuery
     ),
-    responses((status = 204), (status = 401), (status = 403), (status = 404))
+    responses((status = 204), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn delete_page(
     State(state): State<AppState>,
@@ -203,7 +203,7 @@ pub async fn delete_page(
         ("id" = Uuid, Path, description = "Page identifier")
     ),
     responses(
-        (status = 200, body = PageView), (status = 401), (status = 403), (status = 404),
+        (status = 200, body = PageView), (status = 401), (status = 403), (status = 404), (status = 422),
         (status = 409, description = "The parent page is still archived")
     )
 )]
@@ -258,7 +258,7 @@ pub async fn list_children(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Page identifier")
     ),
-    responses((status = 200, body = BlockTreeView), (status = 401), (status = 404))
+    responses((status = 200, body = BlockTreeView), (status = 401), (status = 404), (status = 422))
 )]
 pub async fn get_blocks(
     State(state): State<AppState>,
@@ -440,7 +440,7 @@ pub async fn create_link(
         ("id" = Uuid, Path, description = "Link identifier")
     ),
     responses(
-        (status = 204), (status = 401), (status = 403), (status = 404),
+        (status = 204), (status = 401), (status = 403), (status = 404), (status = 422),
         (status = 409, description = "The link is maintained by a mention block")
     )
 )]

@@ -160,7 +160,7 @@ pub async fn create_project(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Project identifier")
     ),
-    responses((status = 200, body = ProjectView), (status = 401), (status = 404))
+    responses((status = 200, body = ProjectView), (status = 401), (status = 404), (status = 422))
 )]
 pub async fn get_project(
     State(state): State<AppState>,
@@ -208,7 +208,7 @@ pub async fn update_project(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Project identifier")
     ),
-    responses((status = 204), (status = 401), (status = 403), (status = 404))
+    responses((status = 204), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn delete_project(
     State(state): State<AppState>,
@@ -279,7 +279,7 @@ pub async fn create_task(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Task identifier")
     ),
-    responses((status = 200, body = TaskView), (status = 401), (status = 404))
+    responses((status = 200, body = TaskView), (status = 401), (status = 404), (status = 422))
 )]
 pub async fn get_task(
     State(state): State<AppState>,
@@ -327,7 +327,7 @@ pub async fn update_task(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Task identifier")
     ),
-    responses((status = 204), (status = 401), (status = 403), (status = 404))
+    responses((status = 204), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn delete_task(
     State(state): State<AppState>,
@@ -444,7 +444,7 @@ pub async fn link_transaction(
         ("id" = Uuid, Path, description = "Project identifier"),
         ("transaction_id" = Uuid, Path, description = "Linked transaction identifier")
     ),
-    responses((status = 204), (status = 401), (status = 403), (status = 404))
+    responses((status = 204), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn unlink_transaction(
     State(state): State<AppState>,
