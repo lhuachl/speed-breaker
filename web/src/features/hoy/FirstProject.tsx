@@ -19,7 +19,7 @@ export function FirstProject({ ws }: { ws: string }) {
 			<p className="mt-3 max-w-[60ch] text-paper-2">
 				Un proyecto por cliente o encargo. Con su tarifa, cada hora que
 				registres tiene valor y Speed-Breaker te dirá cuánto te rinde de verdad.
-				Después, arranca el temporizador desde la barra superior.
+				Después, arranca el temporizador: siempre está a un gesto.
 			</p>
 			<div className="mt-6 max-w-md">
 				<CreateProjectForm ws={ws} submitLabel="Crear y empezar" />
