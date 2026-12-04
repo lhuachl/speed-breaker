@@ -1,7 +1,8 @@
 ---
 // Aceptar una invitación. Exige sesión (middleware): sin ella, /entrar?next=…
-// devuelve aquí con el token tras entrar o registrarse.
-import AcceptInvitation from "@/features/auth/AcceptInvitation";
+// devuelve aquí con el token tras entrar o registrarse. El token solo viaja en
+// la URL del enlace del correo: nunca se guarda en el navegador.
+import AcceptInvitation from "@/features/settings/AcceptInvitation";
 import AuthLayout from "@/layouts/AuthLayout.astro";
 
 const token = Astro.url.searchParams.get("token");

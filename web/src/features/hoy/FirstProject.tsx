@@ -1,3 +1,4 @@
+import { OnboardingLink } from "@/features/onboarding/OnboardingLink";
 import { CreateProjectForm } from "@/features/projects/components/CreateProjectForm";
 
 /**
@@ -24,6 +25,7 @@ export function FirstProject({ ws }: { ws: string }) {
 			<div className="mt-6 max-w-md">
 				<CreateProjectForm ws={ws} submitLabel="Crear y empezar" />
 			</div>
+			<OnboardingLink ws={ws} />
 		</section>
 	);
 }

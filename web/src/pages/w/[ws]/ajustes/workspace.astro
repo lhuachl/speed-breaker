@@ -1,0 +1,13 @@
+---
+import ScreenFallback from "@/components/states/ScreenFallback.astro";
+import SettingsIsland from "@/features/settings/SettingsScreen";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "" } = Astro.params;
+---
+
+<AppLayout title="Workspace · Ajustes" ws={ws}>
+	<SettingsIsland client:only="react" ws={ws} section="workspace">
+		<ScreenFallback slot="fallback" label="Cargando ajustes" />
+	</SettingsIsland>
+</AppLayout>
