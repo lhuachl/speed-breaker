@@ -1,0 +1,65 @@
+# Política de dependencias para `cargo deny check` (.github/workflows/security.yml).
+# Referencia: https://embarkstudios.github.io/cargo-deny/
+#
+#   cargo deny check              # todo: advisories, bans, licenses, sources
+#   make security                 # lo mismo, más cargo audit y gitleaks
+
+[graph]
+all-features = false
+
+# ---------------------------------------------------------------- avisos
+# Fuente: base de datos RustSec. Vulnerabilidades, crates sin mantenimiento y
+# versiones retiradas (yanked) hacen fallar la comprobación.
+[advisories]
+yanked = "deny"
+unmaintained = "all"
+# Toda excepción lleva motivo y fecha de revisión ("Revisar antes de AAAA-MM-DD").
+# `cargo audit` recibe esta misma lista (scripts/advisory_ignores.py), que además
+# falla cuando una fecha ha pasado.
+ignore = [
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 (Marvin, canal lateral de tiempos al descifrar o firmar con clave privada) llega solo por openidconnect 4.1, que únicamente verifica firmas RS256 de Google con claves públicas; el flujo OAuth está desactivado sin GOOGLE_CLIENT_ID (to-do del README). Quitar al actualizar openidconnect a una versión con rsa 0.10. Revisar antes de 2027-03-31." },
+    { id = "RUSTSEC-2026-0543", reason = "chrono figura como sin mantenimiento desde 2026-09, sin vulnerabilidad conocida ni versión corregida. Es dependencia directa (y de sqlx); migrar a jiff o time requiere cambiar src/ y migraciones de tipos. Revisar antes de 2027-03-31." },
+]
+
+# ---------------------------------------------------------------- licencias
+# Lista blanca que cubre el árbol actual. Para añadir una licencia nueva,
+# comprobar antes que es permisiva y compatible con el uso del proyecto.
+[licenses]
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+unused-allowed-license = "allow"
+
+# El propio crate no se publica (publish = false): no necesita licencia.
+[licenses.private]
+ignore = true
+
+# ---------------------------------------------------------------- bans
+[bans]
+# Versiones duplicadas: aviso, no error (el ecosistema RustCrypto está a mitad
+# de migración y hoy conviven varias versiones mayores).
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+# ---------------------------------------------------------------- fuentes
+# Solo crates.io: ni registros alternativos ni dependencias git.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

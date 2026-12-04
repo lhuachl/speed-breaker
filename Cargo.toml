@@ -2,6 +2,9 @@
 name = "speed-breaker"
 version = "0.1.0"
 edition = "2024"
+# Aplicación, no biblioteca: nunca se publica en crates.io (cargo-deny lo usa
+# para no exigir licencia al propio crate).
+publish = false
 
 [dependencies]
 argon2 = { version = "0.6.0", features = ["rand_core"] }

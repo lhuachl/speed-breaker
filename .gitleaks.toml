@@ -1,0 +1,20 @@
+# Configuración de gitleaks (escaneo de secretos, .github/workflows/security.yml).
+#
+# Parte de las reglas por defecto y solo excluye valores de ejemplo conocidos.
+# Se excluyen por VALOR y no por ruta: un secreto real añadido a tests/ o a
+# deploy/ se sigue detectando.
+title = "speed-breaker"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Valores ficticios de JWT_SECRET en pruebas y plantillas .example"
+regexes = [
+    # Secreto de las pruebas de integración (tests/common, tests/foundation, tests/identity).
+    '''^0123456789abcdef0123456789abcdef$''',
+    # Marcador de deploy/env.prod.example.
+    '''^cambia-esto-por-64-caracteres-aleatorios$''',
+    # Marcador de .env.example.
+    '''^change-me-to-a-64-byte-random-value$''',
+]
