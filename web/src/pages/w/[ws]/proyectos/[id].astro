@@ -1,23 +1,13 @@
 ---
-// Marcador de la sección «Proyecto»: el agente de esta área sustituye la página
-// por su isla (ver web/README.md, «Añadir una ruta»).
-import UnderConstruction from "@/components/states/UnderConstruction.astro";
+import ScreenFallback from "@/components/states/ScreenFallback.astro";
+import ProjectIsland from "@/features/projects/ProjectScreen";
 import AppLayout from "@/layouts/AppLayout.astro";
 
-const { ws = "" } = Astro.params;
-const items = [
-	"Tareas y subtareas del proyecto, con su marca de estado.",
-	"Horas registradas por día y su valor a la tarifa.",
-	"Ingresos y gastos vinculados, con los revertidos tachados.",
-	"Páginas y menciones que enlazan aquí (backlinks).",
-];
+const { ws = "", id = "" } = Astro.params;
 ---
 
 <AppLayout title="Proyecto" ws={ws}>
-	<UnderConstruction
-		ws={ws}
-		title="Proyecto"
-		lead="La ficha de un proyecto: sus tareas, el tiempo registrado, las páginas que lo mencionan y las transacciones vinculadas."
-		items={items}
-	/>
+	<ProjectIsland client:only="react" ws={ws} id={id}>
+		<ScreenFallback slot="fallback" label="Cargando el proyecto" />
+	</ProjectIsland>
 </AppLayout>
