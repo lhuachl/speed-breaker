@@ -1,0 +1,15 @@
+# Ajustes de perf sobre scripts/e2e/compose.yml (se combina con -f ... -f ...):
+# PostgreSQL con pg_stat_statements y auto_explain precargados. auto_explain
+# arranca apagado (log_min_duration = -1 por defecto); explain.py lo activa con
+# ALTER SYSTEM solo durante su pasada para no distorsionar las mediciones de oha.
+# No fijes auto_explain.* aquí con -c: la línea de órdenes tiene prioridad sobre
+# ALTER SYSTEM y explain.py no podría activarlo.
+
+services:
+  db:
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements,auto_explain
+      - -c
+      - pg_stat_statements.track=top

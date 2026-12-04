@@ -1,0 +1,27 @@
+{
+  "_comment": [
+    "Umbrales de p95 (ms) por endpoint para scripts/perf/bench.py con el volumen completo",
+    "(PERF_SCALE=1), 8 conexiones y 10s por endpoint. Calibrados el 2026-12-03 con mediciones",
+    "locales de la imagen de producción (máquina compartida y cargada) con un margen de ~3x",
+    "y un mínimo de 100 ms, para absorber la variación de los runners de GitHub.",
+    "project_economics_year y time_summary_year son lentos conocidos (consulta day_slices de",
+    "time_tracking: bucle anidado días x entradas); su umbral fija el estado actual para detectar",
+    "que empeore. Bájalo cuando se corrija. Si cambias el volumen o la concurrencia, recalibra."
+  ],
+  "default_p95_ms": 1000,
+  "p95_ms": {
+    "accounts_list": 900,
+    "net_worth": 1200,
+    "cashflow_year": 600,
+    "budget_status": 100,
+    "transactions_page": 100,
+    "transactions_by_account": 150,
+    "project_economics_year": 15000,
+    "time_summary_year": 12000,
+    "time_entries_page": 100,
+    "search": 500,
+    "backlinks_transaction": 100,
+    "backlinks_page": 100,
+    "projects_page": 100
+  }
+}
