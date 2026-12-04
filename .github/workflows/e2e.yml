@@ -1,0 +1,75 @@
+# Prueba E2E contra la imagen de producción: construye la imagen (como en
+# release), la arranca con PostgreSQL y Mailpit, espera a /ready (migraciones
+# aplicadas) y recorre los flujos principales validando cada respuesta contra
+# el contrato OpenAPI que sirve la propia instancia. Detecta una imagen que
+# compila pero no arranca, no migra o no cumple su contrato.
+name: E2E
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Smoke + contrato contra la imagen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      E2E_IMAGE: speed-breaker:e2e
+      E2E_REPORT: reports/e2e/latest.md
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/e2e/requirements.txt
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Misma caché (scope por defecto) que el job de imagen de ci.yml.
+      - name: Construir la imagen de producción
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: ${{ env.E2E_IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # run.sh: compose up --wait (HEALTHCHECK de la imagen), pruebas del
+      # verificador, smoke.py y, si algo falla, logs de los contenedores.
+      - name: Smoke + contrato
+        env:
+          E2E_SKIP_BUILD: "1"
+        run: scripts/e2e/run.sh
+
+      - name: Publicar el resultado en el resumen del job
+        if: always()
+        run: |
+          if [ -f "$E2E_REPORT" ]; then
+            cat "$E2E_REPORT" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "El smoke no llegó a generar informe: revisa los logs del paso anterior." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Subir informe y logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ github.run_number }}
+          path: reports/e2e/
+          if-no-files-found: warn
+          retention-days: 14
