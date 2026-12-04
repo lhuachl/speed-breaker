@@ -1,14 +1,30 @@
 # Proxy inverso con TLS automático (Let's Encrypt) para Speed-Breaker.
 # DOMAIN llega por variable de entorno desde docker-compose.prod.yml.
+#
+# Dos servicios detrás del mismo dominio (ADR 0014):
+#   - la API Rust (app:8080): /api/*, /docs*, /health y /ready. Los clientes de
+#     la API y las API keys siguen funcionando igual que antes.
+#   - la interfaz web (web:4321): todo lo demás, incluido su BFF en /bff/*.
 
 {$DOMAIN} {
 	encode zstd gzip
 
-	# Caddy sustituye X-Forwarded-For con la IP real del cliente; la app confía
-	# en esa cabecera solo porque TRUST_FORWARDED_FOR=true en producción.
-	reverse_proxy app:8080 {
-		health_uri /health
-		health_interval 15s
+	@api path /api/* /docs* /health /ready
+
+	# Caddy sustituye X-Forwarded-For con la IP real del cliente; la app y el BFF
+	# confían en esa cabecera solo porque TRUST_FORWARDED_FOR=true en producción.
+	handle @api {
+		reverse_proxy app:8080 {
+			health_uri /health
+			health_interval 15s
+		}
+	}
+
+	handle {
+		reverse_proxy web:4321 {
+			health_uri /bff/health
+			health_interval 15s
+		}
 	}
 
 	header {

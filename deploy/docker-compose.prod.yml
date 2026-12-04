@@ -4,6 +4,8 @@
 #
 # Variables obligatorias en .env: DOCKERHUB_REPO, APP_VERSION, DOMAIN,
 # POSTGRES_PASSWORD, JWT_SECRET, MAIL_FROM, SMTP_* (ver env.prod.example).
+# Imágenes: ${DOCKERHUB_REPO} (API) y ${DOCKERHUB_REPO}-web (interfaz web), con
+# la misma APP_VERSION: release.yml publica las dos con cada tag.
 
 name: speed-breaker
 
@@ -24,6 +26,28 @@ services:
         condition: service_healthy
     expose:
       - "8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  # Interfaz web: Astro SSR + BFF (ADR 0014). Solo necesita la URL interna de
+  # la API; no recibe el .env (no maneja secretos: la sesión viaja en cookies).
+  web:
+    image: ${DOCKERHUB_REPO:?set DOCKERHUB_REPO}-web:${APP_VERSION:?set APP_VERSION}
+    restart: unless-stopped
+    environment:
+      API_URL: http://app:8080
+      # Caddy pone la IP del cliente en X-Forwarded-For; el BFF la reenvía a la
+      # API para que el rate limiting de login sea por cliente, no global.
+      TRUST_FORWARDED_FOR: "true"
+      REFRESH_TOKEN_TTL_SECONDS: ${REFRESH_TOKEN_TTL_SECONDS:-1209600}
+    depends_on:
+      app:
+        condition: service_healthy
+    expose:
+      - "4321"
     logging:
       driver: json-file
       options:
@@ -61,6 +85,7 @@ services:
       - caddy_config:/config
     depends_on:
       - app
+      - web
 
 volumes:
   pgdata:
