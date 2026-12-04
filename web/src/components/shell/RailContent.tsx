@@ -1,4 +1,4 @@
-import { LogOutIcon } from "lucide-react";
+import { LogOutIcon, UserRoundIcon } from "lucide-react";
 import { useState } from "react";
 import { ProjectInk } from "@/components/ink/ProjectInk";
 import { Button } from "@/components/ui/button";
@@ -116,12 +116,18 @@ export function RailContent({ ws, pathname, onNavigate }: RailContentProps) {
 				)}
 			</section>
 
-			<SessionFooter />
+			<SessionFooter ws={ws} onNavigate={onNavigate} />
 		</div>
 	);
 }
 
-function SessionFooter() {
+function SessionFooter({
+	ws,
+	onNavigate,
+}: {
+	ws: string;
+	onNavigate?: () => void;
+}) {
 	const me = useMe();
 	const [leaving, setLeaving] = useState(false);
 
@@ -140,9 +146,15 @@ function SessionFooter() {
 
 	return (
 		<div className="flex items-center justify-between gap-2 border-t border-rule pt-3">
-			<span className="min-w-0 truncate text-[13px] text-paper-3">
-				{me.data?.display_name ?? " "}
-			</span>
+			<a
+				href={`${routes.settings(ws)}/perfil`}
+				onClick={onNavigate}
+				className="flex min-w-0 items-center gap-2 text-[13px] text-paper-3 hover:text-paper"
+				aria-label={`${me.data?.display_name ?? "Tu cuenta"}: perfil y ajustes`}
+			>
+				<UserRoundIcon aria-hidden="true" className="size-3.5 shrink-0" />
+				<span className="truncate">{me.data?.display_name ?? " "}</span>
+			</a>
 			<Button variant="ghost" size="sm" onClick={logout} disabled={leaving}>
 				<LogOutIcon aria-hidden="true" />
 				Salir
