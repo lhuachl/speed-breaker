@@ -1,0 +1,327 @@
+/*
+ * Mundo visual «Afiche chicha» (.impeccable/surfaces/web.md).
+ * Negro tinta, papel hueso, cinco tintas fluorescentes, Anton para lo que se
+ * imprime a escala de cartel y Archivo para la interfaz. Reglas de 1 px, sin
+ * sombras difusas, radios de 0 a 4 px.
+ */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource/anton/latin-400.css";
+@import "@fontsource/anton/latin-ext-400.css";
+@import "@fontsource-variable/archivo/index.css";
+
+:root {
+	color-scheme: dark;
+
+	/* Superficies */
+	--ground: #0b0b0f;
+	--rail: #000000;
+	--raised: #15151b;
+	--well: #24242c;
+
+	/* Texto: papel hueso y sus grados (todos ≥4,5:1 sobre --ground) */
+	--paper: #f4f1ea;
+	--paper-2: #d8d4cc;
+	--paper-3: #b9b5ae;
+	--paper-4: #8e8a84;
+
+	/* Reglas y bordes. --field cumple 3:1 (WCAG 1.4.11) para bordes de control. */
+	--rule: #2a2a33;
+	--rule-soft: #1e1e25;
+	--field: #6e6a73;
+
+	/* Tintas fluorescentes. Sobre --ground todas superan 4,5:1. */
+	--ink-fucsia: #ff2e93;
+	--ink-amarillo: #ffe600;
+	--ink-verde: #00e676;
+	--ink-naranja: #ff7a00;
+	--ink-cian: #00c2ff;
+
+	/* Tokens de shadcn/ui recoloreados al mundo */
+	--background: var(--ground);
+	--foreground: var(--paper);
+	--card: var(--ground);
+	--card-foreground: var(--paper);
+	--popover: var(--raised);
+	--popover-foreground: var(--paper);
+	--primary: var(--ink-amarillo);
+	--primary-foreground: var(--ground);
+	--secondary: var(--well);
+	--secondary-foreground: var(--paper);
+	--muted: var(--well);
+	--muted-foreground: var(--paper-3);
+	--accent: #1c1c24;
+	--accent-foreground: var(--paper);
+	--destructive: var(--ink-fucsia);
+	--border: var(--rule);
+	--input: var(--field);
+	--ring: var(--ink-amarillo);
+	--radius: 2px;
+
+	/* Movimiento: solo barridos horizontales de tinta, ease-out exponencial */
+	--ease-ink: cubic-bezier(0.16, 1, 0.3, 1);
+	--sweep-ms: 420ms;
+
+	/* Franjas de corte duro (split-fountain) */
+	--bands-brand: linear-gradient(
+		180deg,
+		var(--ink-fucsia) 0 33%,
+		var(--ink-naranja) 33% 66%,
+		var(--ink-amarillo) 66%
+	);
+	--bands-figure: linear-gradient(
+		180deg,
+		var(--ink-cian) 0 25%,
+		var(--ink-verde) 25% 50%,
+		var(--ink-amarillo) 50% 75%,
+		var(--ink-naranja) 75%
+	);
+}
+
+@theme inline {
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+
+	--color-ground: var(--ground);
+	--color-rail: var(--rail);
+	--color-raised: var(--raised);
+	--color-well: var(--well);
+	--color-paper: var(--paper);
+	--color-paper-2: var(--paper-2);
+	--color-paper-3: var(--paper-3);
+	--color-paper-4: var(--paper-4);
+	--color-rule: var(--rule);
+	--color-rule-soft: var(--rule-soft);
+	--color-field: var(--field);
+	--color-ink-fucsia: var(--ink-fucsia);
+	--color-ink-amarillo: var(--ink-amarillo);
+	--color-ink-verde: var(--ink-verde);
+	--color-ink-naranja: var(--ink-naranja);
+	--color-ink-cian: var(--ink-cian);
+
+	--font-sans:
+		"Archivo Variable", "Archivo", ui-sans-serif, system-ui, sans-serif;
+	--font-display: "Anton", "Archivo Variable", ui-sans-serif, sans-serif;
+
+	--radius-sm: 2px;
+	--radius-md: 3px;
+	--radius-lg: 4px;
+	--radius-xl: 4px;
+
+	--ease-ink: var(--ease-ink);
+}
+
+@layer base {
+	* {
+		@apply border-border;
+	}
+
+	html {
+		background: var(--ground);
+		scrollbar-color: var(--field) var(--ground);
+		-webkit-text-size-adjust: 100%;
+		text-size-adjust: 100%;
+	}
+
+	body {
+		background: var(--ground);
+		color: var(--paper);
+		font-family: var(--font-sans);
+		font-size: 14px;
+		line-height: 1.45;
+		caret-color: var(--ink-amarillo);
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+		font-feature-settings: "kern";
+	}
+
+	::selection {
+		background: var(--ink-amarillo);
+		color: var(--ground);
+	}
+
+	::-webkit-scrollbar {
+		width: 10px;
+		height: 10px;
+	}
+	::-webkit-scrollbar-track {
+		background: var(--ground);
+	}
+	::-webkit-scrollbar-thumb {
+		background: var(--field);
+		border: 2px solid var(--ground);
+	}
+
+	:focus-visible {
+		outline: 2px solid var(--ink-amarillo);
+		outline-offset: 2px;
+	}
+
+	a {
+		text-underline-offset: 3px;
+		text-decoration-thickness: 1px;
+	}
+
+	h1,
+	h2,
+	h3 {
+		text-wrap: balance;
+	}
+
+	table {
+		font-variant-numeric: tabular-nums;
+	}
+
+	input::placeholder,
+	textarea::placeholder {
+		color: var(--paper-4);
+		opacity: 1;
+	}
+}
+
+/* Utilidades del mundo (con @utility admiten variantes: hover:, [&_x]:…). */
+
+/* Rótulo de sección pequeño: mayúsculas espaciadas en papel atenuado. */
+@utility label-caps {
+	font-size: 11px;
+	line-height: 1.3;
+	font-weight: 600;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: var(--paper-4);
+}
+
+/* Voz de cartel: Anton en mayúsculas. */
+@utility display {
+	font-family: var(--font-display);
+	font-weight: 400;
+	text-transform: uppercase;
+	letter-spacing: 0.005em;
+	line-height: 0.86;
+}
+
+/*
+ * Tinta en franjas de corte duro sobre texto. Solo para la marca, las cifras
+ * titulares y el temporizador (contrato de dirección). En cualquier otro
+ * sitio se usa tinta plana.
+ */
+@utility ink-bands {
+	background-image: var(--bands-figure);
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+}
+
+@utility ink-bands-brand {
+	background-image: var(--bands-brand);
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+}
+
+@utility tabular {
+	font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Interacción firma: arrancar el temporizador «imprime» la franja. Cada banda
+ * de tinta barre de izquierda a derecha con corte duro; la tercera termina a
+ * los ~420 ms. Con prefers-reduced-motion aparece sin barrido.
+ */
+@keyframes ink-sweep {
+	from {
+		clip-path: inset(0 100% 0 0);
+	}
+	to {
+		clip-path: inset(0 0 0 0);
+	}
+}
+
+@keyframes ink-pulse {
+	0% {
+		clip-path: inset(0 100% 0 0);
+	}
+	55% {
+		clip-path: inset(0 0 0 0);
+	}
+	100% {
+		clip-path: inset(0 0 0 100%);
+	}
+}
+
+.timer-band {
+	clip-path: inset(0 0 0 0);
+}
+[data-printing="true"] .timer-band {
+	animation: ink-sweep 260ms var(--ease-ink) both;
+}
+[data-printing="true"] .timer-band:nth-child(2) {
+	animation-delay: 80ms;
+}
+[data-printing="true"] .timer-band:nth-child(3) {
+	animation-delay: 160ms;
+}
+
+/* Latido del cronómetro una vez por minuto: una pasada de tinta fucsia. */
+.clock-pulse {
+	position: relative;
+}
+.clock-pulse::after {
+	content: attr(data-time);
+	position: absolute;
+	inset: 0;
+	color: var(--ink-fucsia);
+	clip-path: inset(0 100% 0 0);
+	pointer-events: none;
+}
+.clock-pulse[data-pulse="true"]::after {
+	animation: ink-pulse 700ms var(--ease-ink) both;
+}
+
+/* Carga en el mundo: una banda que barre el hueco, sin spinner. */
+@keyframes well-sweep {
+	from {
+		background-position: 100% 0;
+	}
+	to {
+		background-position: -100% 0;
+	}
+}
+.skeleton-ink {
+	background:
+		linear-gradient(90deg, var(--well) 0 40%, #2e2e38 40% 60%, var(--well) 60%)
+		0 0 / 200% 100%;
+	animation: well-sweep 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	[data-printing="true"] .timer-band,
+	.clock-pulse[data-pulse="true"]::after {
+		animation: none;
+	}
+	.skeleton-ink {
+		animation: none;
+	}
+	*,
+	*::before,
+	*::after {
+		/* biome-ignore lint/complexity/noImportantStyles: reduce motion must win over every component transition */
+		transition-duration: 0ms !important;
+	}
+}
