@@ -1,0 +1,5 @@
+---
+// El middleware redirige `/` a Hoy del workspace personal (o a /entrar sin
+// sesión) antes de llegar aquí. Esta página solo cubre el caso imposible.
+return Astro.redirect("/entrar", 302);
+---

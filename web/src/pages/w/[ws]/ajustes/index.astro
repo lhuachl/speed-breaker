@@ -1,0 +1,23 @@
+---
+// Marcador de la sección «Ajustes»: el agente de esta área sustituye la página
+// por su isla (ver web/README.md, «Añadir una ruta»).
+import UnderConstruction from "@/components/states/UnderConstruction.astro";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "" } = Astro.params;
+const items = [
+	"Perfil: nombre y zona horaria.",
+	"Workspace: nombre y zona horaria de los informes.",
+	"Miembros y roles, e invitaciones por email.",
+	"Claves de API para integraciones.",
+];
+---
+
+<AppLayout title="Ajustes" ws={ws}>
+	<UnderConstruction
+		ws={ws}
+		title="Ajustes"
+		lead="Tu perfil y la configuración del workspace: zona horaria, miembros, invitaciones y claves de API."
+		items={items}
+	/>
+</AppLayout>

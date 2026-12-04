@@ -1,0 +1,23 @@
+---
+// Marcador de la sección «Proyectos»: el agente de esta área sustituye la página
+// por su isla (ver web/README.md, «Añadir una ruta»).
+import UnderConstruction from "@/components/states/UnderConstruction.astro";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "" } = Astro.params;
+const items = [
+	"Lista de proyectos por estado: activos, en pausa, terminados y archivados.",
+	"Crear y editar proyectos: nombre, tarifa, divisa, fechas y tinta.",
+	"Tablero de tareas con estado, prioridad, vencimiento, responsable y subtareas.",
+	"Rentabilidad por proyecto: horas, ingresos, gastos y neto por hora.",
+];
+---
+
+<AppLayout title="Proyectos" ws={ws}>
+	<UnderConstruction
+		ws={ws}
+		title="Proyectos"
+		lead="Todos tus proyectos y sus tareas: estado, tarifa por hora con su divisa, fechas y la tinta que los acompaña en cada vista."
+		items={items}
+	/>
+</AppLayout>
