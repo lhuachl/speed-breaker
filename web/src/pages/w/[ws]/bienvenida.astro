@@ -1,0 +1,16 @@
+---
+// Guía de inicio de una cuenta nueva: zona, divisas, primer proyecto, primer
+// temporizador y, opcionalmente, la primera cuenta. Hoy la enlaza desde su
+// estado vacío y la paleta ⌘K desde «Guía de inicio».
+import ScreenFallback from "@/components/states/ScreenFallback.astro";
+import OnboardingIsland from "@/features/onboarding/OnboardingScreen";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "" } = Astro.params;
+---
+
+<AppLayout title="Primeros pasos" ws={ws}>
+	<OnboardingIsland client:only="react" ws={ws}>
+		<ScreenFallback slot="fallback" label="Cargando la guía" />
+	</OnboardingIsland>
+</AppLayout>
