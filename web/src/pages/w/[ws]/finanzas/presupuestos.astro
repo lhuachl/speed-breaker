@@ -1,0 +1,13 @@
+---
+import ScreenFallback from "@/components/states/ScreenFallback.astro";
+import BudgetsIsland from "@/features/finance/BudgetsScreen";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "" } = Astro.params;
+---
+
+<AppLayout title="Presupuestos" ws={ws}>
+	<BudgetsIsland client:only="react" ws={ws}>
+		<ScreenFallback slot="fallback" label="Cargando presupuestos" />
+	</BudgetsIsland>
+</AppLayout>

@@ -1,0 +1,13 @@
+---
+import ScreenFallback from "@/components/states/ScreenFallback.astro";
+import NewMovementIsland from "@/features/finance/NewMovementScreen";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "" } = Astro.params;
+---
+
+<AppLayout title="Nuevo movimiento" ws={ws}>
+	<NewMovementIsland client:only="react" ws={ws}>
+		<ScreenFallback slot="fallback" label="Cargando el formulario" />
+	</NewMovementIsland>
+</AppLayout>
