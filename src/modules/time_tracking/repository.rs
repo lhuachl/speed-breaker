@@ -314,6 +314,10 @@ pub struct DayBoundsRow {
 /// Segundos por día local y proyecto de las entradas cerradas que se solapan con
 /// los días de `days`. Una entrada que cruza la medianoche local se reparte
 /// entre los días.
+///
+/// Los días son contiguos y están ordenados, así que `width_bucket` encuentra
+/// por búsqueda binaria el primer y el último día de cada entrada: el coste es
+/// proporcional a las entradas y a sus trozos, no a entradas × días.
 pub async fn day_slices(
     exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
@@ -325,28 +329,31 @@ pub async fn day_slices(
         return Ok(Vec::new());
     };
     sqlx::query_as::<_, DaySliceRow>(
-        "WITH days AS (
-             SELECT day, day_start, day_end
-             FROM unnest($2::date[], $3::timestamptz[], $4::timestamptz[])
-                  AS d(day, day_start, day_end)
-         ),
-         slices AS (
-             SELECT d.day, e.project_id, e.billable,
-                    extract(epoch FROM least(e.stopped_at, d.day_end)
-                                     - greatest(e.started_at, d.day_start)) AS secs
+        "WITH entries AS MATERIALIZED (
+             SELECT e.project_id, e.billable, e.started_at, e.stopped_at
              FROM time_entries e
-             JOIN days d ON e.started_at < d.day_end AND e.stopped_at > d.day_start
              WHERE e.workspace_id = $1
                AND e.stopped_at IS NOT NULL
                AND e.started_at < $6
                AND e.stopped_at > $5
                AND ($7::uuid IS NULL OR e.user_id = $7)
                AND ($8::uuid IS NULL OR e.project_id = $8)
+         ),
+         slices AS (
+             SELECT ($2::date[])[i] AS day, e.project_id, e.billable,
+                    extract(epoch FROM least(e.stopped_at, ($4::timestamptz[])[i])
+                                     - greatest(e.started_at, ($3::timestamptz[])[i])) AS secs
+             FROM entries e
+             CROSS JOIN LATERAL generate_series(
+                 greatest(width_bucket(e.started_at, $3::timestamptz[]), 1),
+                 least(width_bucket(e.stopped_at, $3::timestamptz[]), cardinality($3::timestamptz[]))
+             ) AS i
          )
          SELECT day AS date, project_id,
                 round(sum(secs))::bigint AS seconds,
                 round(sum(CASE WHEN billable THEN secs ELSE 0 END))::bigint AS billable_seconds
          FROM slices
+         WHERE secs > 0
          GROUP BY day, project_id
          ORDER BY day, project_id NULLS FIRST",
     )
