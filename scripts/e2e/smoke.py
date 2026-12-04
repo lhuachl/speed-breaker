@@ -697,8 +697,14 @@ def main() -> int:
     args = ap.parse_args()
 
     print(f"E2E contra {args.base_url}" + (f" (Mailpit {args.mailpit_url})" if args.mailpit_url else ""))
-    wait_ready(args.base_url, args.wait)
     smoke = Smoke(args.base_url, args.mailpit_url, args.verbose)
+    try:
+        wait_ready(args.base_url, args.wait)
+    except TimeoutError as exc:
+        print(f"FALLO: la instancia no está lista: {exc}")
+        if args.report:
+            write_report(Path(args.report), smoke, f"la instancia no está lista: {exc}", "FALLO")
+        return 1
     failed: str | None = None
     try:
         smoke.run()
