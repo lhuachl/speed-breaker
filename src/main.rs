@@ -10,6 +10,13 @@ fn main() -> Result<(), bootstrap::BootError> {
         std::process::exit(if healthy { 0 } else { 1 });
     }
 
+    // `speed-breaker openapi`: imprime el contrato OpenAPI sin base de datos ni
+    // configuración. Lo usa `make openapi` para generar el cliente tipado de web/.
+    if std::env::args().nth(1).as_deref() == Some("openapi") {
+        println!("{}", speed_breaker::api::openapi::pretty_json());
+        return Ok(());
+    }
+
     let _ = dotenvy::dotenv();
     let config = Config::from_env()?;
 

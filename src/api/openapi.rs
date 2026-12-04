@@ -277,3 +277,13 @@ impl Modify for BearerAuth {
 pub async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
     Json(ApiDoc::openapi())
 }
+
+/// Contrato OpenAPI en JSON legible.
+///
+/// Es exactamente lo que imprime `speed-breaker openapi` y lo que se versiona en
+/// `web/src/lib/api/openapi.json`; una prueba comprueba que no se desfasan.
+pub fn pretty_json() -> String {
+    ApiDoc::openapi()
+        .to_pretty_json()
+        .expect("el documento OpenAPI siempre se serializa")
+}
