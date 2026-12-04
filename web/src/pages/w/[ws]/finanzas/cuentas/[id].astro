@@ -1,0 +1,13 @@
+---
+import ScreenFallback from "@/components/states/ScreenFallback.astro";
+import AccountIsland from "@/features/finance/AccountDetailScreen";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "", id = "" } = Astro.params;
+---
+
+<AppLayout title="Cuenta" ws={ws}>
+	<AccountIsland client:only="react" ws={ws} id={id}>
+		<ScreenFallback slot="fallback" label="Cargando la cuenta" />
+	</AccountIsland>
+</AppLayout>

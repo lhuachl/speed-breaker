@@ -1,0 +1,13 @@
+---
+import ScreenFallback from "@/components/states/ScreenFallback.astro";
+import CurrenciesIsland from "@/features/finance/CurrenciesScreen";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "" } = Astro.params;
+---
+
+<AppLayout title="Divisas" ws={ws}>
+	<CurrenciesIsland client:only="react" ws={ws}>
+		<ScreenFallback slot="fallback" label="Cargando divisas" />
+	</CurrenciesIsland>
+</AppLayout>

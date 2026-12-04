@@ -1,23 +1,13 @@
 ---
-// Marcador de la sección «Finanzas»: el agente de esta área sustituye la página
-// por su isla (ver web/README.md, «Añadir una ruta»).
-import UnderConstruction from "@/components/states/UnderConstruction.astro";
+import ScreenFallback from "@/components/states/ScreenFallback.astro";
+import OverviewIsland from "@/features/finance/OverviewScreen";
 import AppLayout from "@/layouts/AppLayout.astro";
 
 const { ws = "" } = Astro.params;
-const items = [
-	"Cuentas con saldo inicial y saldo actual por divisa.",
-	"Ingresos, gastos, transferencias y cambios de divisa; las correcciones son reversos.",
-	"Categorías y presupuestos con su estado.",
-	"Flujo de caja y patrimonio neto, convirtiendo solo con tipos registrados.",
-];
 ---
 
 <AppLayout title="Finanzas" ws={ws}>
-	<UnderConstruction
-		ws={ws}
-		title="Finanzas"
-		lead="Tu dinero en un ledger de doble entrada: cuentas, ingresos, gastos, transferencias y cambios de divisa, sin mezclar divisas nunca."
-		items={items}
-	/>
+	<OverviewIsland client:only="react" ws={ws}>
+		<ScreenFallback slot="fallback" label="Cargando Finanzas" />
+	</OverviewIsland>
 </AppLayout>

@@ -1,0 +1,13 @@
+---
+import ScreenFallback from "@/components/states/ScreenFallback.astro";
+import CategoriesIsland from "@/features/finance/CategoriesScreen";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "" } = Astro.params;
+---
+
+<AppLayout title="Categorías" ws={ws}>
+	<CategoriesIsland client:only="react" ws={ws}>
+		<ScreenFallback slot="fallback" label="Cargando categorías" />
+	</CategoriesIsland>
+</AppLayout>
