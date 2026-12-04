@@ -221,7 +221,8 @@ pub async fn google_start(State(state): State<AppState>) -> Result<Redirect, App
     responses(
         (status = 200, description = "Signed in", body = AuthOutcome),
         (status = 401, description = "Invalid, expired or reused state, or failed verification"),
-        (status = 403, description = "Google email is not verified")
+        (status = 403, description = "Google email is not verified"),
+        (status = 503, description = "Google sign-in is not configured or unreachable")
     )
 )]
 pub async fn google_callback(
@@ -322,7 +323,7 @@ pub async fn create_workspace(
     get, path = "/api/v1/workspaces/{workspace_id}", tag = "workspaces",
     security(("bearer" = [])),
     params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
-    responses((status = 200, body = WorkspaceView), (status = 401), (status = 403), (status = 404))
+    responses((status = 200, body = WorkspaceView), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn get_workspace(
     State(state): State<AppState>,
@@ -421,7 +422,7 @@ pub async fn change_member_role(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("user_id" = Uuid, Path, description = "Member user identifier")
     ),
-    responses((status = 204), (status = 401), (status = 403), (status = 404))
+    responses((status = 204), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn remove_member(
     State(state): State<AppState>,
@@ -499,7 +500,7 @@ pub async fn list_invitations(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Invitation identifier")
     ),
-    responses((status = 204), (status = 401), (status = 403), (status = 404))
+    responses((status = 204), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn revoke_invitation(
     State(state): State<AppState>,
@@ -592,7 +593,7 @@ pub async fn create_api_key(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "API key identifier")
     ),
-    responses((status = 204), (status = 401), (status = 403), (status = 404))
+    responses((status = 204), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn revoke_api_key(
     State(state): State<AppState>,

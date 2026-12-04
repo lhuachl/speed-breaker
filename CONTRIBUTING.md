@@ -22,11 +22,13 @@
 | **CI** (`ci.yml`) | push y PR a `develop` o `main` | `make test` contra PostgreSQL: informe de pruebas por categoría como artefacto y en el resumen del job. En paralelo, **cobertura** con cargo-llvm-cov (porcentaje total en el resumen; HTML y `lcov.info` como artefacto). Comprueba que la imagen Docker se construye. |
 | **Seguridad** (`security.yml`) | push y PR a `develop` o `main`, cada lunes y a mano | `cargo audit`, `cargo deny check` (`deny.toml`) y gitleaks sobre todo el historial (`.gitleaks.toml`). |
 | **Release** (`release.yml`) | tag `vX.Y.Z` | Repite la verificación y, si pasa, publica la imagen `amd64` y `arm64` en Docker Hub con las etiquetas `X.Y.Z`, `X.Y` y `latest`. |
+| **E2E** (`e2e.yml`) | push y PR a `develop` o `main` | Construye la imagen de producción, la arranca con PostgreSQL y Mailpit y ejecuta el smoke con verificación del contrato OpenAPI (`make e2e` en local). Detecta una imagen que compila pero no arranca, no migra o no cumple su contrato. |
+| **Perf** (`perf.yml`) | cada lunes y a mano | Siembra volumen realista, mide los endpoints pesados con oha y falla si algún p95 supera `scripts/perf/thresholds.json` (`make perf` en local). |
 | **Dependabot** (`dependabot.yml`) | cada lunes | PRs contra `develop` para cargo, GitHub Actions y la imagen base del `Dockerfile`: uno agrupado con las versiones menores y de parche de cada ecosistema, y uno por cada versión mayor. |
 
 - Las acciones de terceros se fijan por **SHA de commit** con la versión en un comentario (`uses: owner/repo@<sha> # vX.Y.Z`); nunca por tag o rama. Dependabot actualiza SHA y comentario a la vez.
 - La toolchain de Rust la instala `rustup` según `rust-toolchain.toml`, sin acciones de terceros.
-- Configuración del repositorio en GitHub: solo la de la release (variable `DOCKERHUB_REPO`, secretos `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN`). CI, cobertura, seguridad y Dependabot no necesitan secretos ni servicios externos. Dependabot se activa solo al existir `.github/dependabot.yml`; las alertas de seguridad de Dependabot (*Settings → Code security*) son opcionales.
+- Configuración del repositorio en GitHub: solo la de la release (variable `DOCKERHUB_REPO`, secretos `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN`). CI, cobertura, seguridad, E2E, perf y Dependabot no necesitan secretos ni servicios externos. Dependabot se activa solo al existir `.github/dependabot.yml`; las alertas de seguridad de Dependabot (*Settings → Code security*) son opcionales.
 
 ## Commits (Conventional Commits)
 

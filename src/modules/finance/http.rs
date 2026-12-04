@@ -308,7 +308,7 @@ pub async fn create_account(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Account identifier")
     ),
-    responses((status = 200, body = AccountView), (status = 401), (status = 404))
+    responses((status = 200, body = AccountView), (status = 401), (status = 404), (status = 422))
 )]
 pub async fn get_account(
     State(state): State<AppState>,
@@ -353,7 +353,7 @@ pub async fn update_account(
         ("id" = Uuid, Path, description = "Account identifier")
     ),
     responses(
-        (status = 204), (status = 401), (status = 403), (status = 404),
+        (status = 204), (status = 401), (status = 403), (status = 404), (status = 422),
         (status = 409, description = "The account has movements; archive it instead")
     )
 )]
@@ -419,7 +419,7 @@ pub async fn create_category(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Category identifier")
     ),
-    responses((status = 200, body = CategoryView), (status = 401), (status = 404))
+    responses((status = 200, body = CategoryView), (status = 401), (status = 404), (status = 422))
 )]
 pub async fn get_category(
     State(state): State<AppState>,
@@ -463,7 +463,7 @@ pub async fn rename_category(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Category identifier")
     ),
-    responses((status = 204), (status = 401), (status = 403), (status = 404))
+    responses((status = 204), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn delete_category(
     State(state): State<AppState>,
@@ -551,7 +551,7 @@ pub async fn create_transaction(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Transaction identifier")
     ),
-    responses((status = 200, body = TransactionView), (status = 401), (status = 404))
+    responses((status = 200, body = TransactionView), (status = 401), (status = 404), (status = 422))
 )]
 pub async fn get_transaction(
     State(state): State<AppState>,
@@ -732,7 +732,7 @@ pub async fn create_budget(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Budget identifier")
     ),
-    responses((status = 200, body = BudgetView), (status = 401), (status = 404))
+    responses((status = 200, body = BudgetView), (status = 401), (status = 404), (status = 422))
 )]
 pub async fn get_budget(
     State(state): State<AppState>,
@@ -776,7 +776,7 @@ pub async fn update_budget(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Budget identifier")
     ),
-    responses((status = 204), (status = 401), (status = 403), (status = 404))
+    responses((status = 204), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn delete_budget(
     State(state): State<AppState>,

@@ -90,7 +90,7 @@ pub struct SummaryQuery {
     params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
     responses(
         (status = 200, body = TimerState), (status = 401),
-        (status = 403, description = "API keys have no timer"), (status = 404)
+        (status = 403, description = "API keys have no timer"), (status = 404), (status = 422)
     )
 )]
 pub async fn get_timer(
@@ -137,7 +137,7 @@ pub async fn start_timer(
     responses(
         (status = 200, body = TimeEntryView), (status = 401),
         (status = 403, description = "Viewer or API key"),
-        (status = 404, description = "No running timer in this workspace")
+        (status = 404, description = "No running timer in this workspace"), (status = 422)
     )
 )]
 pub async fn stop_timer(
@@ -227,7 +227,7 @@ pub async fn create_entry(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Time entry identifier")
     ),
-    responses((status = 200, body = TimeEntryView), (status = 401), (status = 403), (status = 404))
+    responses((status = 200, body = TimeEntryView), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn get_entry(
     State(state): State<AppState>,
@@ -274,7 +274,7 @@ pub async fn update_entry(
         ("workspace_id" = Uuid, Path, description = "Workspace identifier"),
         ("id" = Uuid, Path, description = "Time entry identifier")
     ),
-    responses((status = 204), (status = 401), (status = 403), (status = 404))
+    responses((status = 204), (status = 401), (status = 403), (status = 404), (status = 422))
 )]
 pub async fn delete_entry(
     State(state): State<AppState>,

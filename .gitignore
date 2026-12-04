@@ -12,3 +12,4 @@ infra/terraform/terraform.tfvars
 infra/ansible/inventory.ini
 infra/ansible/group_vars/all/vault.yml
 __pycache__/
+.venv-e2e/
