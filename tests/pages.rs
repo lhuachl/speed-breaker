@@ -728,6 +728,155 @@ async fn search_finds_titles_and_block_text_within_the_workspace(db: PgPool) {
     }
 }
 
+/// URI de búsqueda con `q` codificado: todo lo que no es alfanumérico ASCII va
+/// como `%XX`, así los signos llegan tal cual al servidor.
+fn search_uri(q: &str) -> String {
+    let encoded: String = q
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    format!("/search?q={encoded}")
+}
+
+/// Ids de las páginas encontradas, sin depender del orden por relevancia.
+async fn found(ws: &Ws, q: &str) -> HashSet<String> {
+    ws.ids(&search_uri(q)).await.into_iter().collect()
+}
+
+fn set(ids: &[&String]) -> HashSet<String> {
+    ids.iter().map(|id| (*id).clone()).collect()
+}
+
+#[sqlx::test]
+async fn search_ignores_accents_and_case_in_both_directions(db: PgPool) {
+    let (_, ws) = personal(&db, "search-accents@example.com").await;
+    let (_, other) = personal(&db, "search-accents-other@example.com").await;
+
+    let accented = ws.page("Línea de Crédito", None).await;
+    let plain = ws.page("Notas", None).await;
+    ws.blocks(
+        &plain,
+        json!([paragraph(&Uuid::now_v7(), "pedir el credito al banco")]),
+    )
+    .await;
+    let archived = ws.page("Crédito viejo", None).await;
+    ws.client
+        .delete(&format!("{}/pages/{archived}", ws.base))
+        .await;
+    other.page("Crédito ajeno", None).await;
+
+    // Sin acento encuentra con acento y al revés, en mayúsculas o minúsculas.
+    for q in ["credito", "CREDITO", "Crédito", "CRÉDITO", "crédito"] {
+        assert_eq!(found(&ws, q).await, set(&[&accented, &plain]), "{q}");
+    }
+    assert_eq!(found(&ws, "LINEA").await, set(&[&accented]));
+    // Las páginas archivadas y las de otro workspace siguen fuera.
+    assert!(found(&ws, "viejo").await.is_empty());
+    assert!(found(&ws, "ajeno").await.is_empty());
+    assert_eq!(found(&other, "credito").await.len(), 1, "only its own page");
+
+    // El fragmento conserva el texto original y marca la palabra acentuada.
+    let note = ws.page("Otra", None).await;
+    ws.blocks(
+        &note,
+        json!([paragraph(&Uuid::now_v7(), "Solicitud de préstamo aprobada")]),
+    )
+    .await;
+    let (_, body) = ws
+        .client
+        .get(&format!("{}{}", ws.base, search_uri("PRESTAMO")))
+        .await;
+    let hits = body["data"].as_array().unwrap();
+    assert_eq!(hits.len(), 1, "{body}");
+    assert_eq!(hits[0]["page_id"], note.as_str());
+    assert!(
+        hits[0]["snippet"]
+            .as_str()
+            .unwrap()
+            .contains("<b>préstamo</b>"),
+        "{body}"
+    );
+}
+
+#[sqlx::test]
+async fn search_matches_prefixes_and_requires_every_term(db: PgPool) {
+    let (_, ws) = personal(&db, "search-prefix@example.com").await;
+    let travel = ws.page("Gastos de viaje", None).await;
+    let food = ws.page("Comida", None).await;
+    ws.blocks(
+        &food,
+        json!([paragraph(&Uuid::now_v7(), "Gastó demasiado en el mercado")]),
+    )
+    .await;
+    let trip = ws.page("Viaje a Lima", None).await;
+    let credit = ws.page("Crédito", None).await;
+
+    assert_eq!(found(&ws, "gasto").await, set(&[&travel, &food]));
+    assert_eq!(found(&ws, "cred").await, set(&[&credit]));
+    // Varios términos: todos deben aparecer, cada uno como prefijo.
+    assert_eq!(found(&ws, "gasto viaje").await, set(&[&travel]));
+    assert_eq!(found(&ws, "viaj gast").await, set(&[&travel]));
+    assert_eq!(found(&ws, "viaje").await, set(&[&travel, &trip]));
+    assert!(found(&ws, "gasto lima").await.is_empty());
+    // La sintaxis de buscador web sigue funcionando sobre los prefijos.
+    assert_eq!(found(&ws, "viaje -gasto").await, set(&[&trip]));
+    assert_eq!(found(&ws, "lima or cred").await, set(&[&trip, &credit]));
+    assert_eq!(found(&ws, "\"gastos de\"").await, set(&[&travel]));
+    // Un acierto en el título sigue pesando más que uno en un bloque.
+    assert_eq!(ws.ids(&search_uri("gast")).await, vec![travel, food]);
+}
+
+#[sqlx::test]
+async fn search_treats_tsquery_syntax_as_plain_text(db: PgPool) {
+    let (_, ws) = personal(&db, "search-syntax@example.com").await;
+    let page = ws.page("Plan de ahorro", None).await;
+    let (_, other) = personal(&db, "search-syntax-other@example.com").await;
+    other.page("Plan ajeno", None).await;
+
+    // Ningún metacarácter de tsquery provoca un error: se ignoran.
+    for q in [
+        "plan:*",
+        "plan & ahorro",
+        "plan | x:A",
+        "!plan",
+        "(plan",
+        "plan)",
+        "'plan'",
+        "plan\\",
+        "plan''",
+        "pl'an",
+        "plan <-> ahorro",
+        "plan:* & !(ahorro | 'x') \\",
+    ] {
+        let (status, body) = ws
+            .client
+            .get(&format!("{}{}", ws.base, search_uri(q)))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{q}: {body}");
+        for hit in body["data"].as_array().unwrap() {
+            assert_eq!(hit["page_id"], page.as_str(), "{q}: only this workspace");
+        }
+    }
+    assert_eq!(found(&ws, "plan:* & ahorro").await, set(&[&page]));
+    assert_eq!(found(&ws, "'plan'").await, set(&[&page]));
+
+    // Una consulta sin palabras no encuentra nada, como antes.
+    for q in ["&|!:*()'\\", "'", "-", "\\\\", "<->", "&&& |||"] {
+        let (status, body) = ws
+            .client
+            .get(&format!("{}{}", ws.base, search_uri(q)))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{q}: {body}");
+        assert!(body["data"].as_array().unwrap().is_empty(), "{q}: {body}");
+    }
+}
+
 // ------------------------------------------------ aislamiento y roles
 
 #[sqlx::test]
