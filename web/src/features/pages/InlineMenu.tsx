@@ -98,7 +98,10 @@ export function InlineMenu({
 							{item.ink ? (
 								<span
 									aria-hidden="true"
-									className="size-3 shrink-0"
+									className={cn(
+										"size-3 shrink-0",
+										index === active && "outline-2 outline-ground",
+									)}
 									style={{ background: item.ink }}
 								/>
 							) : null}

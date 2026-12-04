@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { isApiError } from "@/lib/api/client";
 import { describeError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { type Page, useUpdatePage } from "./hooks";
+import { useAutosize } from "./useAutosize";
 import type { SaveState } from "./useBlockSync";
 
 const TITLE_MAX = 200;
@@ -41,13 +42,7 @@ export function PageTitle({
 		}
 	}, [page.title]);
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: se mide de nuevo cada vez que cambia el texto
-	useLayoutEffect(() => {
-		const node = field.current;
-		if (!node) return;
-		node.style.height = "auto";
-		node.style.height = `${node.scrollHeight}px`;
-	}, [value]);
+	useAutosize(field, value);
 
 	const save = (title: string) => {
 		window.clearTimeout(timer.current);
@@ -81,7 +76,7 @@ export function PageTitle({
 	useEffect(() => () => window.clearTimeout(timer.current), []);
 
 	const classes =
-		"display block w-full resize-none overflow-hidden bg-transparent text-[44px] leading-[0.92] text-paper outline-none sm:text-[64px] xl:text-[80px]";
+		"display block w-full resize-none overflow-hidden bg-transparent pt-[0.12em] text-[44px] leading-[0.92] text-paper outline-none sm:text-[64px] xl:text-[80px]";
 
 	if (!editable) {
 		return (

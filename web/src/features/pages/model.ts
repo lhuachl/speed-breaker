@@ -522,3 +522,40 @@ export function unsavedTexts(
 	}
 	return out;
 }
+
+/**
+ * ¿La respuesta de un lote trae cambios ajenos? Un bloque que el lote no tocó
+ * con otra versión, uno nuevo que no insertamos o uno que desapareció sin que
+ * lo borráramos (ni a un antepasado). Si es así, el estado local no puede
+ * adoptar esas versiones sin más: pisaría el cambio de otra persona.
+ */
+export function remoteChanges(
+	before: ServerState,
+	after: ServerState,
+	ops: readonly BlockOperation[],
+): boolean {
+	const touched = new Set<string>();
+	const deleted = new Set<string>();
+	for (const op of ops) {
+		if (op.id) touched.add(op.id);
+		if (op.op === "delete") deleted.add(op.id);
+	}
+	for (const [id, version] of Object.entries(after.versions)) {
+		if (touched.has(id)) continue;
+		if (before.versions[id] !== version) return true;
+	}
+	for (const id of Object.keys(before.doc.blocks)) {
+		if (after.doc.blocks[id] || touched.has(id)) continue;
+		let parent = before.doc.blocks[id]?.parentId ?? null;
+		let ours = false;
+		while (parent) {
+			if (deleted.has(parent)) {
+				ours = true;
+				break;
+			}
+			parent = before.doc.blocks[parent]?.parentId ?? null;
+		}
+		if (!ours) return true;
+	}
+	return false;
+}

@@ -79,6 +79,7 @@ import {
 	removeTrigger,
 	type Trigger,
 } from "./shortcuts";
+import { useAutosize } from "./useAutosize";
 import { type FocusTarget, type SaveState, useBlockSync } from "./useBlockSync";
 
 export interface EditorHandle {
@@ -996,8 +997,10 @@ interface RowActions {
 
 const TEXT_STYLE: Partial<Record<BlockType, string>> = {
 	paragraph: "text-[17px] leading-[1.7] text-paper",
-	heading_1: "display text-[38px] leading-[1] text-paper sm:text-[44px]",
-	heading_2: "display text-[28px] leading-[1.05] text-paper sm:text-[32px]",
+	heading_1:
+		"display pt-[0.14em] text-[38px] leading-[1] text-paper sm:text-[44px]",
+	heading_2:
+		"display pt-[0.12em] text-[28px] leading-[1.05] text-paper sm:text-[32px]",
 	heading_3: "text-[20px] leading-[1.35] font-extrabold text-paper",
 	bulleted_list: "text-[17px] leading-[1.7] text-paper",
 	numbered_list: "text-[17px] leading-[1.7] text-paper",
@@ -1015,32 +1018,6 @@ const ROW_SPACING: Partial<Record<BlockType, string>> = {
 	divider: "my-2",
 	mention: "my-1",
 };
-
-function useAutosize(
-	ref: RefObject<HTMLTextAreaElement | null>,
-	value: string,
-) {
-	// biome-ignore lint/correctness/useExhaustiveDependencies: se mide de nuevo cada vez que cambia el texto
-	useLayoutEffect(() => {
-		const node = ref.current;
-		if (!node) return;
-		node.style.height = "auto";
-		node.style.height = `${node.scrollHeight}px`;
-	}, [ref, value]);
-	useEffect(() => {
-		const node = ref.current;
-		if (!node || typeof ResizeObserver === "undefined") return;
-		let width = node.clientWidth;
-		const observer = new ResizeObserver(() => {
-			if (node.clientWidth === width) return;
-			width = node.clientWidth;
-			node.style.height = "auto";
-			node.style.height = `${node.scrollHeight}px`;
-		});
-		observer.observe(node);
-		return () => observer.disconnect();
-	}, [ref]);
-}
 
 function BlockRow({
 	ws,

@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isApiError } from "@/lib/api/client";
+import { toast } from "sonner";
+import { ApiError, isApiError } from "@/lib/api/client";
 import { fetchBlocks, patchBlocks } from "./hooks";
 import { pageKeys } from "./keys";
 import {
@@ -10,7 +11,9 @@ import {
 	diff,
 	fromTree,
 	MAX_BATCH,
+	remoteChanges,
 	type ServerState,
+	textOf,
 	unsavedTexts,
 } from "./model";
 
@@ -88,6 +91,35 @@ export function useBlockSync({
 		[client, ws, pageId],
 	);
 
+	/** Sustituye el documento local por lo guardado (se vacía el historial). */
+	const adopt = useCallback((state: ServerState) => {
+		serverRef.current = state;
+		docRef.current = state.doc;
+		undoStack.current = [];
+		redoStack.current = [];
+		lastCoalesce.current = null;
+		if (mounted.current) setDocState(state.doc);
+	}, []);
+
+	/** Abre (o amplía) el aviso de conflicto con el texto propio sin guardar. */
+	const raise = useCallback(
+		(error: unknown, texts: ConflictInfo["texts"]) => {
+			setConflict((previous) => ({
+				error,
+				// Si ya había un aviso abierto, se suma: nada se pierde.
+				texts: [
+					...(previous?.texts ?? []),
+					...texts.filter(
+						(t) => !previous?.texts.some((p) => p.text === t.text),
+					),
+				],
+			}));
+			setStatus("conflict");
+			onConflict?.();
+		},
+		[onConflict],
+	);
+
 	const flush = useCallback(async (): Promise<void> => {
 		window.clearTimeout(timer.current);
 		timer.current = undefined;
@@ -105,11 +137,35 @@ export function useBlockSync({
 		if (mounted.current) setStatus("saving");
 		const before = serverRef.current;
 		try {
-			const tree = await patchBlocks(ws, pageId, ops.slice(0, MAX_BATCH));
-			serverRef.current = fromTree(tree);
+			const sent = ops.slice(0, MAX_BATCH);
+			const tree = await patchBlocks(ws, pageId, sent);
+			const after = fromTree(tree);
 			writeCache(tree);
 			attempt.current = 0;
 			inFlight.current = false;
+			if (remoteChanges(before, after, sent)) {
+				// Otra pestaña cambió bloques que este lote no tocó: adoptar la
+				// versión guardada y apartar lo que aún no llegó a guardarse.
+				const pending = unsavedTexts(after.doc, docRef.current).filter((t) => {
+					const known = before.doc.blocks[t.id];
+					return !known || textOf(known) !== t.text;
+				});
+				adopt(after);
+				if (!mounted.current) return;
+				if (pending.length > 0) {
+					raise(
+						new ApiError(409, "CONFLICT", "remote change", {}, null),
+						pending,
+					);
+				} else {
+					toast.info(
+						"La página se actualizó con cambios hechos en otra parte.",
+					);
+					setStatus("saved");
+				}
+				return;
+			}
+			serverRef.current = after;
 			const rest = diff(serverRef.current, docRef.current);
 			if (rest.length > 0 || again.current) {
 				again.current = false;
@@ -138,33 +194,17 @@ export function useBlockSync({
 			const texts = unsavedTexts(before.doc, docRef.current);
 			try {
 				const fresh = await fetchBlocks(ws, pageId);
-				serverRef.current = fromTree(fresh);
 				writeCache(fresh);
-				docRef.current = serverRef.current.doc;
-				undoStack.current = [];
-				redoStack.current = [];
-				lastCoalesce.current = null;
+				adopt(fromTree(fresh));
 				if (!mounted.current) return;
-				setDocState(docRef.current);
-				setConflict((previous) => ({
-					error,
-					// Si ya había un aviso abierto, se suma: nada se pierde.
-					texts: [
-						...(previous?.texts ?? []),
-						...texts.filter(
-							(t) => !previous?.texts.some((p) => p.text === t.text),
-						),
-					],
-				}));
-				setStatus("conflict");
-				onConflict?.();
+				raise(error, texts);
 			} catch {
 				if (!mounted.current) return;
 				setStatus("offline");
 				timer.current = window.setTimeout(() => void flush(), 5_000);
 			}
 		}
-	}, [enabled, ws, pageId, writeCache, onConflict]);
+	}, [enabled, ws, pageId, writeCache, adopt, raise]);
 
 	const schedule = useCallback(() => {
 		window.clearTimeout(timer.current);

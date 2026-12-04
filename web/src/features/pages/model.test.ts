@@ -11,6 +11,7 @@ import {
 	makeBlock,
 	moveBlock,
 	outdent,
+	remoteChanges,
 	removeBlock,
 	setText,
 	shift,
@@ -30,7 +31,7 @@ function view(
 	return {
 		id: id(n),
 		type: "paragraph",
-		content: { text },
+		content: { text } as unknown as BlockView["content"],
 		position: `a${n}`,
 		version: 3,
 		children,
@@ -52,7 +53,11 @@ describe("fromTree / flatten", () => {
 		const state = fromTree({
 			blocks: [
 				view(1, "a", [view(2, "b")]),
-				{ ...view(3, ""), type: "checklist", content: { text: "c" } },
+				{
+					...view(3, ""),
+					type: "checklist",
+					content: { text: "c" } as unknown as BlockView["content"],
+				},
 			],
 		});
 		expect(flatten(state.doc).map((f) => [f.block.id, f.depth])).toEqual([
@@ -259,5 +264,49 @@ describe("unsavedTexts", () => {
 			{ id: id(2), type: "paragraph", text: "dos editado" },
 			{ id: id(70), type: "checklist", text: "nuevo" },
 		]);
+	});
+});
+
+describe("remoteChanges", () => {
+	it("is false when the response only reflects our own batch", () => {
+		const before = server();
+		const ops = diff(
+			before,
+			setText(removeBlock(before.doc, id(3)), id(2), "x"),
+		);
+		const after = fromTree({
+			blocks: [
+				view(1, "uno", [view(11, "uno.uno")]),
+				{ ...view(2, "x"), version: 4 },
+			],
+		});
+		expect(remoteChanges(before, after, ops)).toBe(false);
+	});
+
+	it("detects a block someone else changed, added or removed", () => {
+		const before = server();
+		const ops = diff(before, setText(before.doc, id(2), "x"));
+		const edited = fromTree({
+			blocks: [
+				view(1, "uno", [view(11, "uno.uno")]),
+				{ ...view(2, "x"), version: 4 },
+				{ ...view(3, "otra pestaña"), version: 4 },
+			],
+		});
+		expect(remoteChanges(before, edited, ops)).toBe(true);
+		const removed = fromTree({
+			blocks: [
+				view(1, "uno", [view(11, "uno.uno")]),
+				{ ...view(2, "x"), version: 4 },
+			],
+		});
+		expect(remoteChanges(before, removed, ops)).toBe(true);
+	});
+
+	it("ignores descendants removed with a block we deleted", () => {
+		const before = server();
+		const ops = [{ op: "delete" as const, id: id(1), version: 3 }];
+		const after = fromTree({ blocks: [view(2, "dos"), view(3, "tres")] });
+		expect(remoteChanges(before, after, ops)).toBe(false);
 	});
 });
