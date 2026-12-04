@@ -1,22 +1,13 @@
 ---
-// Marcador de la sección «Página»: el agente de esta área sustituye la página
-// por su isla (ver web/README.md, «Añadir una ruta»).
-import UnderConstruction from "@/components/states/UnderConstruction.astro";
+import ScreenFallback from "@/components/states/ScreenFallback.astro";
+import PageIsland from "@/features/pages/PageScreen";
 import AppLayout from "@/layouts/AppLayout.astro";
 
-const { ws = "" } = Astro.params;
-const items = [
-	"Edición de bloques por lotes con control de versión.",
-	"Menciones con enlace a su origen.",
-	"Backlinks: quién menciona esta página.",
-];
+const { ws = "", id = "" } = Astro.params;
 ---
 
 <AppLayout title="Página" ws={ws}>
-	<UnderConstruction
-		ws={ws}
-		title="Página"
-		lead="Una página con sus bloques, sus menciones y las páginas que enlazan a ella."
-		items={items}
-	/>
+	<PageIsland client:only="react" ws={ws} id={id.toLowerCase()}>
+		<ScreenFallback slot="fallback" label="Cargando la página" />
+	</PageIsland>
 </AppLayout>
