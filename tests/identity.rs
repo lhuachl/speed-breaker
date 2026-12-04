@@ -476,6 +476,55 @@ async fn removing_a_member_removes_their_access(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_member_can_leave_but_an_owner_cannot_and_nobody_else_is_removed_without_admin(
+    db: PgPool,
+) {
+    let owner = register(&db, "leave-owner@example.com").await;
+    let viewer = register(&db, "leave-viewer@example.com").await;
+    let editor = register(&db, "leave-editor@example.com").await;
+    let ws = create_shared(&db, &owner, "Team").await;
+    invite_and_accept(
+        &db,
+        &owner,
+        &ws,
+        &viewer,
+        "leave-viewer@example.com",
+        "viewer",
+    )
+    .await;
+    invite_and_accept(
+        &db,
+        &owner,
+        &ws,
+        &editor,
+        "leave-editor@example.com",
+        "editor",
+    )
+    .await;
+    let base = format!("/api/v1/workspaces/{ws}");
+
+    // Un editor no quita a otro miembro: eso sigue exigiendo admin.
+    let (status, _) = Client::with_token(&db, &editor.access)
+        .delete(&format!("{base}/members/{}", viewer.user_id))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Un viewer sale por su cuenta y pierde el acceso.
+    let v = Client::with_token(&db, &viewer.access);
+    let (status, _) = v
+        .delete(&format!("{base}/members/{}", viewer.user_id))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(v.get(&base).await.0, StatusCode::NOT_FOUND);
+
+    // El owner no puede salir: el workspace se quedaría sin dueño.
+    let (status, _) = Client::with_token(&db, &owner.access)
+        .delete(&format!("{base}/members/{}", owner.user_id))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test]
 async fn google_routes_are_unavailable_when_not_configured(db: PgPool) {
     let (status, body) = Client::new(&db).get("/api/v1/auth/google/start").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);

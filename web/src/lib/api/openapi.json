@@ -2913,7 +2913,7 @@
         "tags": [
           "workspaces"
         ],
-        "summary": "Quita a un miembro del workspace. Los owners no se pueden quitar por la API.",
+        "summary": "Quita a un miembro del workspace (admin o superior), o sale de él si `user_id` es\nel propio usuario (cualquier rol). Los owners no se pueden quitar ni salir.",
         "operationId": "remove_member",
         "parameters": [
           {

@@ -653,7 +653,10 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post?: never;
-		/** Quita a un miembro del workspace. Los owners no se pueden quitar por la API. */
+		/**
+		 * Quita a un miembro del workspace (admin o superior), o sale de él si `user_id` es
+		 *     el propio usuario (cualquier rol). Los owners no se pueden quitar ni salir.
+		 */
 		delete: operations["remove_member"];
 		options?: never;
 		head?: never;

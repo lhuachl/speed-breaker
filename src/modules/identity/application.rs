@@ -682,13 +682,21 @@ pub async fn change_member_role(
     Ok(())
 }
 
-/// Quita a un miembro. Nadie quita a un owner ni a alguien con un rol superior al suyo.
+/// Quita a un miembro, o saca del workspace a quien lo pide si `target` es él mismo
+/// (`actor_user`). Salir no exige rol; quitar a otro exige admin. Nadie quita a un
+/// owner (tampoco sale: el workspace se quedaría sin dueño) ni a alguien con un rol
+/// superior al suyo.
 pub async fn remove_member(
     db: &PgPool,
     actor_role: Role,
+    actor_user: Option<Uuid>,
     workspace_id: Uuid,
     target: Uuid,
 ) -> Result<(), AppError> {
+    let leaving = actor_user == Some(target);
+    if !leaving && !actor_role.satisfies(Role::Admin) {
+        return Err(AppError::Forbidden);
+    }
     let current = target_role(db, workspace_id, target).await?;
     if current == Role::Owner || current > actor_role {
         return Err(AppError::Forbidden);

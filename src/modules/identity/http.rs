@@ -414,7 +414,8 @@ pub async fn change_member_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Quita a un miembro del workspace. Los owners no se pueden quitar por la API.
+/// Quita a un miembro del workspace (admin o superior), o sale de él si `user_id` es
+/// el propio usuario (cualquier rol). Los owners no se pueden quitar ni salir.
 #[utoipa::path(
     delete, path = "/api/v1/workspaces/{workspace_id}/members/{user_id}", tag = "workspaces",
     security(("bearer" = [])),
@@ -429,8 +430,15 @@ pub async fn remove_member(
     ctx: WorkspaceCtx,
     ApiPath(path): ApiPath<MemberPath>,
 ) -> Result<StatusCode, AppError> {
-    ctx.require(Role::Admin)?;
-    identity::remove_member(&state.db, ctx.role, ctx.workspace_id, path.user_id).await?;
+    let actor_user = ctx.require_user().ok();
+    identity::remove_member(
+        &state.db,
+        ctx.role,
+        actor_user,
+        ctx.workspace_id,
+        path.user_id,
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
