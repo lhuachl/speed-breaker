@@ -28,6 +28,7 @@ use crate::modules::identity::tokens::{
 use crate::shared::errors::AppError;
 use crate::shared::ids::new_id;
 use crate::shared::pagination::{Cursor, Page, PageRequest, split_page};
+use crate::shared::time::{Tz, parse_timezone};
 
 const INVITATION_TTL_DAYS: i64 = 7;
 /// Días que se conservan las sesiones vencidas antes de borrarlas.
@@ -80,6 +81,9 @@ pub struct WorkspaceView {
     pub name: String,
     /// `personal` o `shared`.
     pub kind: String,
+    /// Zona horaria IANA con la que se cortan los días de los informes (ADR 0012).
+    #[schema(example = "America/La_Paz")]
+    pub timezone: String,
     /// Rol del usuario que consulta.
     pub role: Option<Role>,
     /// Fecha de creación.
@@ -152,6 +156,17 @@ fn user_view(row: UserRow) -> UserView {
         email: row.email,
         display_name: row.display_name,
         timezone: row.timezone,
+        created_at: row.created_at,
+    }
+}
+
+fn workspace_view(row: repo::WorkspaceRow, role: Role) -> WorkspaceView {
+    WorkspaceView {
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        timezone: row.timezone,
+        role: Some(role),
         created_at: row.created_at,
     }
 }
@@ -237,17 +252,26 @@ fn dummy_hash() -> &'static str {
     DUMMY.get_or_init(|| hash_password("timing-equalization-only").unwrap_or_default())
 }
 
-/// Crea usuario y su workspace personal (rol owner) en la misma transacción.
+/// Crea usuario y su workspace personal (rol owner) en la misma transacción. El
+/// workspace toma la zona horaria del usuario (`UTC` si no se indica).
 async fn create_user_with_personal_workspace(
     tx: &mut Transaction<'_, Postgres>,
     email: &str,
     display_name: &str,
     password_hash: Option<&str>,
+    timezone: Option<&str>,
 ) -> Result<Uuid, AppError> {
     let user_id = new_id();
-    repo::insert_user(&mut **tx, user_id, email, display_name, password_hash)
-        .await
-        .map_err(|err| unique_conflict(err, "email is already registered"))?;
+    repo::insert_user(
+        &mut **tx,
+        user_id,
+        email,
+        display_name,
+        password_hash,
+        timezone,
+    )
+    .await
+    .map_err(|err| unique_conflict(err, "email is already registered"))?;
 
     let workspace_id = new_id();
     repo::insert_workspace(&mut **tx, workspace_id, "Personal", "personal", user_id).await?;
@@ -257,24 +281,33 @@ async fn create_user_with_personal_workspace(
 
 // ----------------------------------------------------------- autenticación
 
-/// Registra una cuenta con email y contraseña y crea su workspace personal en la misma transacción.
+/// Registra una cuenta con email y contraseña y crea su workspace personal en la
+/// misma transacción. `timezone` (IANA, opcional) es la del usuario y la de su
+/// workspace personal.
 pub async fn register(
     db: &PgPool,
     auth: &AuthConfig,
     email_raw: &str,
     password: &str,
     display_name_raw: &str,
+    timezone: Option<&str>,
 ) -> Result<AuthOutcome, AppError> {
     let email = normalize_email(email_raw)?;
     validate_password(password)?;
     let display_name = validate_display_name(display_name_raw)?;
+    let timezone = timezone.map(validate_timezone).transpose()?;
 
     let password_hash = hash_password_blocking(password.to_owned()).await?;
 
     let mut tx = db.begin().await?;
-    let user_id =
-        create_user_with_personal_workspace(&mut tx, &email, &display_name, Some(&password_hash))
-            .await?;
+    let user_id = create_user_with_personal_workspace(
+        &mut tx,
+        &email,
+        &display_name,
+        Some(&password_hash),
+        timezone.as_deref(),
+    )
+    .await?;
     let tokens = open_session(&mut *tx, auth, user_id).await?;
     let user = repo::find_user(&mut *tx, user_id)
         .await?
@@ -411,7 +444,8 @@ pub async fn sign_in_with_google(
         GoogleLink::CreateUser => {
             let display_name = google_display_name(identity.name.as_deref(), &email);
             let user_id =
-                create_user_with_personal_workspace(&mut tx, &email, &display_name, None).await?;
+                create_user_with_personal_workspace(&mut tx, &email, &display_name, None, None)
+                    .await?;
             repo::insert_identity(
                 &mut *tx,
                 new_id(),
@@ -456,7 +490,8 @@ pub async fn get_me(db: &PgPool, user_id: Uuid) -> Result<UserView, AppError> {
     Ok(user_view(user))
 }
 
-/// Actualiza el nombre visible y la zona horaria del usuario.
+/// Actualiza el nombre visible y la zona horaria del usuario. Su workspace
+/// personal sigue la zona nueva; los compartidos conservan la suya.
 pub async fn update_me(
     db: &PgPool,
     user_id: Uuid,
@@ -465,9 +500,19 @@ pub async fn update_me(
 ) -> Result<UserView, AppError> {
     let display_name = display_name.map(validate_display_name).transpose()?;
     let timezone = timezone.map(validate_timezone).transpose()?;
-    let user = repo::update_user(db, user_id, display_name.as_deref(), timezone.as_deref())
-        .await?
-        .ok_or(AppError::Unauthenticated)?;
+    let mut tx = db.begin().await?;
+    let user = repo::update_user(
+        &mut *tx,
+        user_id,
+        display_name.as_deref(),
+        timezone.as_deref(),
+    )
+    .await?
+    .ok_or(AppError::Unauthenticated)?;
+    if let Some(timezone) = &timezone {
+        repo::update_personal_workspace_timezone(&mut *tx, user_id, timezone).await?;
+    }
+    tx.commit().await?;
     Ok(user_view(user))
 }
 
@@ -491,6 +536,7 @@ pub async fn list_workspaces(
                 id: row.id,
                 name: row.name,
                 kind: row.kind,
+                timezone: row.timezone,
                 role: Some(parse_role(&row.role)?),
                 created_at: row.created_at,
             })
@@ -499,7 +545,7 @@ pub async fn list_workspaces(
     Ok(Page { data, next_cursor })
 }
 
-/// Crea un workspace compartido con el usuario como owner.
+/// Crea un workspace compartido con el usuario como owner y su zona horaria.
 pub async fn create_shared_workspace(
     db: &PgPool,
     user_id: Uuid,
@@ -514,13 +560,7 @@ pub async fn create_shared_workspace(
         .await?
         .ok_or(AppError::NotFound)?;
     tx.commit().await?;
-    Ok(WorkspaceView {
-        id: row.id,
-        name: row.name,
-        kind: row.kind,
-        role: Some(Role::Owner),
-        created_at: row.created_at,
-    })
+    Ok(workspace_view(row, Role::Owner))
 }
 
 /// Detalle de un workspace para un miembro con el rol dado.
@@ -532,32 +572,39 @@ pub async fn get_workspace(
     let row = repo::find_workspace(db, workspace_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(WorkspaceView {
-        id: row.id,
-        name: row.name,
-        kind: row.kind,
-        role: Some(role),
-        created_at: row.created_at,
-    })
+    Ok(workspace_view(row, role))
 }
 
-/// Renombra un workspace. El handler exige rol admin o superior.
-pub async fn rename_workspace(
+/// Cambia el nombre y/o la zona horaria IANA de un workspace; un campo ausente
+/// no cambia. El handler exige rol admin o superior.
+pub async fn update_workspace(
     db: &PgPool,
     workspace_id: Uuid,
     role: Role,
-    name_raw: &str,
+    name_raw: Option<&str>,
+    timezone_raw: Option<&str>,
 ) -> Result<WorkspaceView, AppError> {
-    let name = validate_workspace_name(name_raw)?;
-    let row = repo::update_workspace_name(db, workspace_id, &name)
+    let name = name_raw.map(validate_workspace_name).transpose()?;
+    let timezone = timezone_raw.map(validate_timezone).transpose()?;
+    let row = repo::update_workspace(db, workspace_id, name.as_deref(), timezone.as_deref())
         .await?
         .ok_or(AppError::NotFound)?;
-    Ok(WorkspaceView {
-        id: row.id,
-        name: row.name,
-        kind: row.kind,
-        role: Some(role),
-        created_at: row.created_at,
+    Ok(workspace_view(row, role))
+}
+
+/// Fachada: zona horaria del workspace, con la que otros módulos cortan los días
+/// de sus informes (ADR 0012). `NotFound` si el workspace no existe.
+pub async fn workspace_timezone(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+) -> Result<Tz, AppError> {
+    let raw = repo::workspace_timezone(exec, workspace_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    parse_timezone(&raw).ok_or_else(|| {
+        AppError::internal(std::io::Error::other(format!(
+            "workspace {workspace_id} has an unknown time zone: {raw}"
+        )))
     })
 }
 
@@ -850,13 +897,7 @@ pub async fn accept_invitation(
         .ok_or(AppError::NotFound)?;
     tx.commit().await?;
 
-    Ok(WorkspaceView {
-        id: row.id,
-        name: row.name,
-        kind: row.kind,
-        role: Some(role),
-        created_at: row.created_at,
-    })
+    Ok(workspace_view(row, role))
 }
 
 // ------------------------------------------------------------------ API keys

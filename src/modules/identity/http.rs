@@ -31,6 +31,8 @@ pub struct RegisterRequest {
     /// Entre 12 y 128 caracteres.
     pub password: String,
     pub display_name: String,
+    /// Zona horaria IANA del usuario y de su workspace personal; `UTC` por defecto.
+    pub timezone: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -62,6 +64,16 @@ pub struct UpdateMeRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct NameRequest {
     pub name: String,
+}
+
+/// Cambios de un workspace; un campo ausente no cambia.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateWorkspaceRequest {
+    /// Nombre nuevo, de 1 a 120 caracteres.
+    pub name: Option<String>,
+    /// Zona horaria IANA (`America/La_Paz`) con la que se cortan los días de los
+    /// informes del workspace.
+    pub timezone: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -121,6 +133,7 @@ pub async fn register(
         &body.email,
         &body.password,
         &body.display_name,
+        body.timezone.as_deref(),
     )
     .await?;
     Ok((StatusCode::CREATED, Json(outcome)))
@@ -287,7 +300,8 @@ pub async fn list_workspaces(
     ))
 }
 
-/// Crea un workspace compartido en el que el usuario es owner.
+/// Crea un workspace compartido en el que el usuario es owner. Toma la zona
+/// horaria del usuario.
 #[utoipa::path(
     post, path = "/api/v1/workspaces", tag = "workspaces",
     security(("bearer" = [])),
@@ -319,22 +333,34 @@ pub async fn get_workspace(
     ))
 }
 
-/// Renombra un workspace. Requiere rol admin o superior.
+/// Cambia el nombre y/o la zona horaria de un workspace. Requiere rol admin o
+/// superior. La zona horaria decide cómo se cortan los días de los informes.
 #[utoipa::path(
     patch, path = "/api/v1/workspaces/{workspace_id}", tag = "workspaces",
     security(("bearer" = [])),
     params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
-    request_body = NameRequest,
-    responses((status = 200, body = WorkspaceView), (status = 401), (status = 403), (status = 404), (status = 422))
+    request_body = UpdateWorkspaceRequest,
+    responses(
+        (status = 200, body = WorkspaceView), (status = 401),
+        (status = 403, description = "Below admin"), (status = 404),
+        (status = 422, description = "Invalid name or unknown IANA time zone")
+    )
 )]
-pub async fn rename_workspace(
+pub async fn update_workspace(
     State(state): State<AppState>,
     ctx: WorkspaceCtx,
-    ApiJson(body): ApiJson<NameRequest>,
+    ApiJson(body): ApiJson<UpdateWorkspaceRequest>,
 ) -> Result<Json<WorkspaceView>, AppError> {
     ctx.require(Role::Admin)?;
     Ok(Json(
-        identity::rename_workspace(&state.db, ctx.workspace_id, ctx.role, &body.name).await?,
+        identity::update_workspace(
+            &state.db,
+            ctx.workspace_id,
+            ctx.role,
+            body.name.as_deref(),
+            body.timezone.as_deref(),
+        )
+        .await?,
     ))
 }
 
@@ -597,7 +623,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/api/v1/workspaces/{workspace_id}",
-            get(get_workspace).patch(rename_workspace),
+            get(get_workspace).patch(update_workspace),
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/members",
