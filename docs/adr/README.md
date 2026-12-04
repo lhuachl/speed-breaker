@@ -14,3 +14,4 @@
 | [0010](0010-pages-blocks-and-links.md) | Páginas, bloques, enlaces y búsqueda | aceptado |
 | [0011](0011-finance-productivity-integration.md) | Integración Finance ↔ Productividad | aceptado |
 | [0012](0012-workspace-timezone.md) | Zona horaria del workspace para los informes por días | aceptado |
+| [0013](0013-error-messages-language.md) | Idioma de los mensajes de error de la API | aceptado |
