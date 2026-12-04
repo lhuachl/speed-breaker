@@ -63,7 +63,7 @@ Fórmulas, por divisa:
   - una divisa que Finance no conoce usa 2 decimales;
   - las horas llevan 2 decimales, como el resumen de Time Tracking.
 
-Fechas: `from` y `to` son días ISO 8601, en UTC e inclusivos.
+Fechas: `from` y `to` son días ISO 8601, en UTC e inclusivos. El ADR 0012 los pasa a días locales de la zona horaria del workspace y añade `timezone` a la respuesta.
 
 - **Transacciones:** se filtran por `occurred_at`, en `[from 00:00 UTC, to + 1 día 00:00 UTC)`. Un extremo ausente queda abierto. Sin ninguno de los dos se usa todo el histórico.
 - **Horas:** se cuentan por día UTC con `hours_by_project`, que tiene un tope de 366 días. La ventana de horas se define así:

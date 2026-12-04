@@ -26,6 +26,8 @@ Life OS al estilo Notion, centrado en productividad y finanzas. Es un **monolito
 
 Todos cuelgan de `/api/v1/workspaces/{workspace_id}` (ADR 0001). Leer exige `viewer` y escribir, `editor`. El contrato completo está en `/docs`.
 
+**Zona horaria (ADR 0012).** Cada workspace tiene una zona IANA (`timezone` en `GET /workspaces/{id}`). Al crearse toma la del usuario, y `admin` la cambia con `PATCH /workspaces/{id}` (`{"timezone": "America/La_Paz"}`). Los informes por días cortan los días a medianoche en esa zona y devuelven la zona usada en `timezone`: presupuestos, cashflow, economía de proyectos y resumen de horas. «Hoy» también es el día local del workspace.
+
 | Recurso | Rutas |
 |---|---|
 | Proyectos | `GET, POST /projects` · `GET, PATCH, DELETE /projects/{id}` (borrar exige `admin`) |
@@ -33,7 +35,7 @@ Todos cuelgan de `/api/v1/workspaces/{workspace_id}` (ADR 0001). Leer exige `vie
 | Tareas | `GET, POST /projects/{id}/tasks` · `GET, PATCH, DELETE /tasks/{id}` · `GET /tasks/{id}/subtasks` |
 | Temporizador | `GET /time/timer` · `POST /time/timer/start` · `POST /time/timer/stop`. Un solo temporizador en marcha por usuario; las API keys no tienen temporizador. |
 | Entradas de tiempo | `GET, POST /time/entries` · `GET, PATCH, DELETE /time/entries/{id}`. Cada miembro ve las suyas; `admin`, las de todos. |
-| Resumen de horas | `GET /time/summary?from=&to=`: horas por proyecto y por día (UTC) |
+| Resumen de horas | `GET /time/summary?from=&to=`: horas por proyecto y por día local del workspace |
 | Páginas | `GET, POST /pages` · `GET, PATCH, DELETE /pages/{id}` (archiva; `?permanent=true` borra y exige `admin`) · `POST /pages/{id}/restore` · `GET /pages/{id}/children` |
 | Bloques | `GET /pages/{id}/blocks` · `PATCH /pages/{id}/blocks` (lote atómico con `version` optimista) |
 | Vínculos y búsqueda | `GET /pages/{id}/backlinks` · `GET /backlinks?type=&id=` (de cualquier entidad) · `POST /links` · `DELETE /links/{id}` · `GET /search?q=`. Tipos enlazables: `page`, `project`, `task`, `finance_transaction`, `finance_account`. |
@@ -53,8 +55,8 @@ Bajo `/api/v1/workspaces/{workspace_id}/finance` (lectura: viewer; escritura: ed
 | Categorías | `GET/POST /categories`, `GET/PATCH/DELETE /categories/{id}` |
 | Transacciones | `GET/POST /transactions` (ingreso o gasto), `GET/PATCH /transactions/{id}` (solo metadatos), `POST /transactions/{id}/reverse` |
 | Transferencias y cambios | `POST /transfers` (misma divisa), `POST /exchanges` (con `fx_rate`) |
-| Presupuestos | `GET/POST /budgets`, `GET/PATCH/DELETE /budgets/{id}`, `GET /budgets/{id}/status` |
-| Informes | `GET /cashflow`, `GET /net-worth` (`?target=` convierte solo con tipos registrados) |
+| Presupuestos | `GET/POST /budgets`, `GET/PATCH/DELETE /budgets/{id}`, `GET /budgets/{id}/status` (periodo en días locales del workspace) |
+| Informes | `GET /cashflow?from=&to=` (instantes RFC 3339 o días `YYYY-MM-DD` locales; un día en `to` se incluye entero), `GET /net-worth` (`?target=` convierte solo con tipos registrados) |
 
 ## Stack
 
