@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::shared::errors::AppError;
 use crate::shared::money::CurrencyCode;
+use crate::shared::time::{Tz, local_date, local_day_start};
 
 /// Mayor importe aceptado en un asiento (10^15). Deja margen a las sumas dentro
 /// de `NUMERIC(38,18)` y de `Decimal`.
@@ -204,7 +205,8 @@ text_enum! {
 }
 
 text_enum! {
-    /// Periodo de un presupuesto. Las ventanas se calculan en UTC.
+    /// Periodo de un presupuesto. Las ventanas se cortan en días locales de la
+    /// zona horaria del workspace (ADR 0012).
     BudgetPeriod {
         /// Semana ISO, de lunes a domingo.
         Weekly => "weekly",
@@ -216,9 +218,10 @@ text_enum! {
 }
 
 impl BudgetPeriod {
-    /// Ventana `[inicio, fin)` del periodo que contiene `at`.
-    pub fn window(self, at: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>) {
-        let date = at.date_naive();
+    /// Ventana `[inicio, fin)` del periodo que contiene `at`, con los días
+    /// cortados a medianoche en `tz`.
+    pub fn window(self, at: DateTime<Utc>, tz: Tz) -> (DateTime<Utc>, DateTime<Utc>) {
+        let date = local_date(at, tz);
         let (start, end) = match self {
             Self::Weekly => {
                 let start = date - Duration::days(i64::from(date.weekday().num_days_from_monday()));
@@ -238,16 +241,12 @@ impl BudgetPeriod {
                 first_of_month(date.year() + 1, 1),
             ),
         };
-        (midnight(start), midnight(end))
+        (local_day_start(start, tz), local_day_start(end, tz))
     }
 }
 
 fn first_of_month(year: i32, month: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month, 1).expect("day 1 of a valid month")
-}
-
-fn midnight(date: NaiveDate) -> DateTime<Utc> {
-    Utc.from_utc_datetime(&date.and_hms_opt(0, 0, 0).expect("midnight exists"))
 }
 
 // ------------------------------------------------------------ validaciones
@@ -537,6 +536,7 @@ pub fn convert_balances(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
     use proptest::prelude::*;
     use std::str::FromStr;
 
@@ -675,15 +675,31 @@ mod tests {
     #[test]
     fn budget_windows_cover_the_period_containing_the_instant() {
         let at = Utc.with_ymd_and_hms(2026, 12, 2, 15, 30, 0).unwrap(); // miércoles
-        let (start, end) = BudgetPeriod::Weekly.window(at);
+        let (start, end) = BudgetPeriod::Weekly.window(at, Tz::UTC);
         assert_eq!(start, Utc.with_ymd_and_hms(2026, 11, 30, 0, 0, 0).unwrap());
         assert_eq!(end, Utc.with_ymd_and_hms(2026, 12, 7, 0, 0, 0).unwrap());
-        let (start, end) = BudgetPeriod::Monthly.window(at);
+        let (start, end) = BudgetPeriod::Monthly.window(at, Tz::UTC);
         assert_eq!(start, Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap());
         assert_eq!(end, Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap());
-        let (start, end) = BudgetPeriod::Yearly.window(at);
+        let (start, end) = BudgetPeriod::Yearly.window(at, Tz::UTC);
         assert_eq!(start, Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap());
         assert_eq!(end, Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap());
+    }
+
+    #[test]
+    fn budget_windows_follow_the_workspace_time_zone() {
+        // 23:30 del 31 de enero en Bolivia: 03:30 UTC del 1 de febrero.
+        let at = Utc.with_ymd_and_hms(2026, 2, 1, 3, 30, 0).unwrap();
+        let (start, end) = BudgetPeriod::Monthly.window(at, Tz::America__La_Paz);
+        assert_eq!(start, Utc.with_ymd_and_hms(2026, 1, 1, 4, 0, 0).unwrap());
+        assert_eq!(end, Utc.with_ymd_and_hms(2026, 2, 1, 4, 0, 0).unwrap());
+        let (start, _) = BudgetPeriod::Monthly.window(at, Tz::UTC);
+        assert_eq!(start, Utc.with_ymd_and_hms(2026, 2, 1, 0, 0, 0).unwrap());
+        // Madrid: el mes de abril empieza en horario de verano (+02).
+        let at = Utc.with_ymd_and_hms(2026, 4, 15, 12, 0, 0).unwrap();
+        let (start, end) = BudgetPeriod::Monthly.window(at, Tz::Europe__Madrid);
+        assert_eq!(start, Utc.with_ymd_and_hms(2026, 3, 31, 22, 0, 0).unwrap());
+        assert_eq!(end, Utc.with_ymd_and_hms(2026, 4, 30, 22, 0, 0).unwrap());
     }
 
     #[test]
