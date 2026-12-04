@@ -77,19 +77,54 @@ cargo run                     # aplica migraciones y escucha en APP_HOST:APP_POR
 ## Pruebas
 
 ```bash
-make up      # PostgreSQL y Mailpit
-make test    # formato, clippy y pruebas; al terminar genera el informe
+make up               # PostgreSQL y Mailpit
+make test             # formato, clippy, rustdoc y pruebas; al terminar genera el informe
+make test-categories  # reparto de las pruebas por categoría, sin ejecutarlas
+make coverage         # cobertura con cargo-llvm-cov (HTML y lcov en reports/coverage/)
+make security         # cargo audit, cargo deny y gitleaks
 ```
 
-Cada ejecución de `make test` escribe un **informe de pruebas** en `reports/tests/`:
+Las pruebas de integración usan `#[sqlx::test]`: cada test recibe su propia base de datos con las migraciones aplicadas. Todas necesitan `DATABASE_URL` (por defecto `postgres://speed:speed@localhost:5432/speed_breaker`).
 
-- `latest.md`: verificaciones, resumen por suite, pruebas fallidas con su mensaje y listado completo.
-- `latest.json`: el mismo resultado en formato máquina (lo usa el CI).
+### Informe de pruebas
+
+Cada ejecución de `make test` escribe un **informe** en `reports/tests/`:
+
+- `latest.md`: verificaciones, resumen por categoría y por suite, pruebas fallidas con su mensaje y el listado completo agrupado por categoría.
+- `latest.json`: el mismo resultado en formato máquina; cada prueba lleva su `category` y sus `tags`.
 - `test-report-<fecha UTC>.md`: histórico de los últimos 20 informes.
 
-Los informes no se versionan (`reports/` está en `.gitignore`). En CI se publican como artefacto.
+Los informes no se versionan (`reports/` está en `.gitignore`). En CI se publican como artefacto y en el resumen del job.
 
-Las pruebas de integración usan `#[sqlx::test]`: cada test recibe su propia base de datos con las migraciones aplicadas.
+### Categorías
+
+Cada prueba tiene una categoría principal (y, opcionalmente, etiquetas secundarias) según las reglas versionadas de [`tests/categories.toml`](tests/categories.toml):
+
+| Categoría | Qué cubre |
+|---|---|
+| `seguridad` | aislamiento entre workspaces, permisos, autenticación, abuso, XSS, secretos |
+| `integridad` | ledger, dinero, idempotencia, consistencia de los datos |
+| `concurrencia` | peticiones simultáneas, carreras, control optimista |
+| `funcional` | CRUD, filtros, paginación, reglas de negocio |
+| `validacion` | entrada, formato del error común, límites |
+| `contrato` | OpenAPI y documentación |
+| `resiliencia` | jobs, reintentos, caídas, panics, telemetría, salud |
+| `arquitectura` | dependencias entre módulos y propiedad de tablas |
+| `propiedades` | pruebas basadas en propiedades (proptest) |
+| `rendimiento` | tiempos de respuesta y carga |
+| `e2e` | flujos completos |
+
+Las reglas son expresiones regulares ordenadas sobre `<fichero>::<nombre de la prueba>`; si ninguna encaja, se aplica la categoría por defecto del fichero. Una prueba nueva en un fichero existente queda clasificada sola; **un fichero nuevo en `tests/` necesita su `[[defaults]]`**, o `make test` falla con la lista de pruebas sin categoría.
+
+### Cobertura
+
+`make coverage` ejecuta todas las pruebas instrumentadas con [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) y deja en `reports/coverage/` el informe HTML (`html/index.html`), `lcov.info` y un resumen en Markdown. Requisitos: `cargo install --locked cargo-llvm-cov` y `rustup component add llvm-tools-preview`. De momento solo informa: no hay umbral mínimo.
+
+### Seguridad de dependencias y secretos
+
+`make security` ejecuta lo mismo que el workflow de seguridad: `cargo audit`, `cargo deny check` (política en [`deny.toml`](deny.toml): avisos, licencias permitidas, duplicados y solo crates.io) y `gitleaks` sobre todo el historial ([`.gitleaks.toml`](.gitleaks.toml) solo excluye los valores ficticios de las pruebas y de los `.example`). Requisitos: `cargo install --locked cargo-audit cargo-deny` y el binario de [gitleaks](https://github.com/gitleaks/gitleaks/releases).
+
+Las excepciones a avisos de RustSec se declaran una sola vez en `deny.toml`, cada una con su motivo y una fecha "Revisar antes de AAAA-MM-DD"; pasada la fecha, el workflow falla hasta que se vuelva a evaluar.
 
 ## Documentación
 

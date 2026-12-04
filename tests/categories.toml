@@ -1,0 +1,274 @@
+# Categorías de las pruebas para el informe de `make test` (scripts/render_test_report.py).
+#
+# Cada prueba recibe exactamente UNA categoría principal y, opcionalmente,
+# etiquetas secundarias:
+#
+#   1. Se evalúan las `[[rules]]` en orden con `re.search` sobre el identificador
+#      completo `<fuente>::<nombre>`, por ejemplo:
+#        tests/identity.rs::a_viewer_can_read_but_never_write
+#        src/lib.rs::modules::finance::domain::tests::natural_balance_follows_the_normal_side
+#      La primera regla que coincide da la categoría principal (más sus `tags`).
+#      Las demás reglas que coinciden añaden su categoría como etiqueta secundaria.
+#   2. Si ninguna regla coincide, manda el primer `[[defaults]]` cuyo `path`
+#      (glob) casa con la fuente: así una prueba nueva en un fichero existente
+#      queda clasificada sin tocar este archivo.
+#   3. Si tampoco hay valor por defecto, la prueba queda «sin categoría» y
+#      `make test` falla. Un fichero nuevo en tests/ necesita su `[[defaults]]`
+#      (lo comprueba también scripts/tests/test_render_test_report.py).
+#
+# Convenciones para que las reglas acierten solas: proptest con prefijo
+# `prop_`/`property_`, ficheros `tests/e2e_*.rs` y `tests/perf_*.rs`.
+#
+# Para ver el reparto sin ejecutar las pruebas: `make test-categories`.
+
+version = 1
+
+# El orden de esta tabla es el orden del informe.
+[categories.seguridad]
+title = "Seguridad"
+description = "Aislamiento entre workspaces, permisos y roles, autenticación, abuso (rate limit), XSS y secretos."
+
+[categories.integridad]
+title = "Integridad de datos"
+description = "Ledger, dinero y divisas, idempotencia, borrados en cascada y consistencia de los datos."
+
+[categories.concurrencia]
+title = "Concurrencia"
+description = "Peticiones simultáneas, carreras y control optimista de versiones."
+
+[categories.funcional]
+title = "Funcional"
+description = "CRUD, filtros, orden, paginación y reglas de negocio."
+
+[categories.validacion]
+title = "Validación"
+description = "Validación de entrada, formato del error común y límites."
+
+[categories.contrato]
+title = "Contrato"
+description = "Contrato OpenAPI, documentación servida y doc-tests."
+
+[categories.resiliencia]
+title = "Resiliencia"
+description = "Jobs, reintentos, caídas de dependencias, panics, telemetría y salud."
+
+[categories.arquitectura]
+title = "Arquitectura"
+description = "Reglas de dependencias entre módulos y propiedad de tablas."
+
+[categories.propiedades]
+title = "Propiedades"
+description = "Pruebas basadas en propiedades (proptest y generadores aleatorios)."
+
+[categories.rendimiento]
+title = "Rendimiento"
+description = "Tiempos de respuesta, carga y benchmarks."
+
+[categories.e2e]
+title = "Extremo a extremo"
+description = "Flujos completos contra la aplicación arrancada."
+
+# ------------------------------------------------------------------ reglas
+# 1) Tipo de prueba por fichero o convención de nombre: prevalece sobre el tema.
+
+[[rules]]
+category = "e2e"
+pattern = '''^tests/e2e[^/]*\.rs::|::e2e_'''
+
+[[rules]]
+category = "rendimiento"
+pattern = '''^tests/(perf|bench|load)[^/]*\.rs::|::(perf|bench)_'''
+
+[[rules]]
+category = "arquitectura"
+pattern = '''^tests/architecture[^/]*\.rs::'''
+
+[[rules]]
+category = "propiedades"
+pattern = '''^tests/[^/]*propert[^/]*\.rs::|::(prop|property)_|proptest'''
+
+[[rules]]
+# proptest! de src/modules/finance/domain.rs, anteriores a la convención `prop_`.
+category = "propiedades"
+tags = ["integridad"]
+pattern = '''::finance::domain::tests::(simple_plans_always_balance|exchanges_balance_per_currency_and_follow_the_rate|a_reversal_cancels_every_account)$'''
+
+# 2) Contrato.
+
+[[rules]]
+category = "contrato"
+pattern = '''openapi|scalar_docs'''
+
+# 3) Concurrencia.
+
+[[rules]]
+category = "concurrencia"
+pattern = '''concurren|parallel|_race|stale_version'''
+
+# 4) Resiliencia: caídas, reintentos, panics, telemetría y salud.
+
+[[rules]]
+category = "resiliencia"
+pattern = '''outage|retried|backoff|panicking_handler|handler_panic|abandoned|recovered|sentry|health|readiness|_is_down|unavailable'''
+
+# 5) Validación inequívoca: formato del error común y errores de validación.
+
+[[rules]]
+category = "validacion"
+pattern = '''validation_error|fail_validation|error_envelope|with_envelope|invalid_json'''
+
+# 6) Seguridad.
+
+[[rules]]
+# Aislamiento entre workspaces y usuarios.
+category = "seguridad"
+pattern = '''another_(workspace|user)|other_workspace|foreign|isolat|own_workspace|reveals_nothing|scoped_to_their_workspace'''
+
+[[rules]]
+# Roles y permisos.
+category = "seguridad"
+pattern = '''viewer|admin|owner(?!ship)|privilege|grant_a_role|creator_role|within_its_role|forbidden|human_editor|only_see_their_own|see_nothing|removing_a_member'''
+
+[[rules]]
+# Autenticación: contraseñas, tokens, sesiones, API keys, invitaciones, OIDC.
+category = "seguridad"
+pattern = '''login|logout|password|token|refresh|jwt|secret|api_key(?!s_paginate|_names)|google_email|signs_in|invitation_is_accepted|invitation_cannot_be_reused'''
+
+[[rules]]
+# Abuso (rate limit, X-Forwarded-For falsificado), XSS y datos sensibles.
+category = "seguridad"
+pattern = '''::rate_limit::|^tests/rate_limit[^/]*\.rs::|spoof|escape|xss|html|never_printed|no_request_data'''
+
+# 7) Validación de entrada y límites.
+
+[[rules]]
+category = "validacion"
+pattern = '''validat|invalid|malformed|rejects_|bad_cursor|bad_input|garbage|out_of_range|non_numeric|overlong|trimmed|bounded|blank|must_be|must_fit|requires_|nul_characters|database_limit|_is_checked'''
+
+[[rules]]
+# Configuración (src/config.rs) y el error común (src/shared/errors.rs).
+category = "validacion"
+pattern = '''::config::tests::|::shared::errors::tests::'''
+
+# 8) Funcional explícito en ficheros cuyo valor por defecto es otro.
+
+[[rules]]
+category = "funcional"
+pattern = '''crud|paginat|filter|sort|ties_on_|::register_|duplicate_email|budget'''
+
+# 9) Integridad de datos.
+
+[[rules]]
+category = "integridad"
+pattern = '''ledger|balanc|revers|idempot|same_key|replay|duplicat|amount|money|currenc|exchange|fx_rate|net_worth|cashflow|transfer|conversion|rounds|rounding|_scale|consisten|frozen|without_mixing|mix_currencies|cascade|orphan|cycle|applies_nothing|by_reference_once|happens_only_once|posted|deleting_a_[a-z]+_(keeps|removes)|::shared::money::'''
+
+# 10) Resiliencia por módulo: jobs y correo saliente.
+
+[[rules]]
+category = "resiliencia"
+pattern = '''::jobs::|::mail::'''
+
+# ------------------------------------------------------- valores por defecto
+# Primer glob que casa con la fuente. Sin comodín global a propósito: un
+# fichero de pruebas nuevo tiene que declarar aquí su categoría.
+
+[[defaults]]
+path = "tests/architecture*.rs"
+category = "arquitectura"
+
+[[defaults]]
+path = "tests/e2e*.rs"
+category = "e2e"
+
+[[defaults]]
+path = "tests/perf*.rs"
+category = "rendimiento"
+
+[[defaults]]
+path = "tests/bench*.rs"
+category = "rendimiento"
+
+[[defaults]]
+path = "tests/load*.rs"
+category = "rendimiento"
+
+[[defaults]]
+path = "tests/*propert*.rs"
+category = "propiedades"
+
+[[defaults]]
+path = "tests/finance*.rs"
+category = "integridad"
+
+[[defaults]]
+path = "tests/idempotency*.rs"
+category = "integridad"
+
+[[defaults]]
+path = "tests/identity*.rs"
+category = "seguridad"
+
+[[defaults]]
+path = "tests/invitations*.rs"
+category = "seguridad"
+
+[[defaults]]
+path = "tests/rate_limit*.rs"
+category = "seguridad"
+
+[[defaults]]
+path = "tests/security*.rs"
+category = "seguridad"
+
+[[defaults]]
+path = "tests/jobs*.rs"
+category = "resiliencia"
+
+[[defaults]]
+path = "tests/telemetry*.rs"
+category = "resiliencia"
+
+[[defaults]]
+path = "tests/foundation*.rs"
+category = "resiliencia"
+
+[[defaults]]
+path = "tests/analytics*.rs"
+category = "funcional"
+
+[[defaults]]
+path = "tests/integration_*.rs"
+category = "funcional"
+
+[[defaults]]
+path = "tests/pages*.rs"
+category = "funcional"
+
+[[defaults]]
+path = "tests/pagination*.rs"
+category = "funcional"
+
+[[defaults]]
+path = "tests/projects*.rs"
+category = "funcional"
+
+[[defaults]]
+path = "tests/time_tracking*.rs"
+category = "funcional"
+
+[[defaults]]
+path = "tests/timezone*.rs"
+category = "funcional"
+
+[[defaults]]
+path = "tests/search*.rs"
+category = "funcional"
+
+[[defaults]]
+# Pruebas unitarias del crate (binario y biblioteca): reglas de dominio.
+path = "src/*.rs"
+category = "funcional"
+
+[[defaults]]
+path = "doc-tests/*"
+category = "contrato"
