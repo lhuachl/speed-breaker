@@ -1,0 +1,12 @@
+---
+import { LoginForm } from "@/features/auth/LoginForm";
+import AuthLayout from "@/layouts/AuthLayout.astro";
+import { safeNext } from "@/lib/routes";
+
+const raw = Astro.url.searchParams.get("next");
+const next = raw ? safeNext(raw, "") || null : null;
+---
+
+<AuthLayout title="Entrar">
+	<LoginForm client:load next={next} />
+</AuthLayout>

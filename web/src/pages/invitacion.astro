@@ -1,0 +1,12 @@
+---
+// Aceptar una invitación. Exige sesión (middleware): sin ella, /entrar?next=…
+// devuelve aquí con el token tras entrar o registrarse.
+import AcceptInvitation from "@/features/auth/AcceptInvitation";
+import AuthLayout from "@/layouts/AuthLayout.astro";
+
+const token = Astro.url.searchParams.get("token");
+---
+
+<AuthLayout title="Invitación">
+	<AcceptInvitation client:load token={token} />
+</AuthLayout>

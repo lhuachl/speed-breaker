@@ -1,0 +1,23 @@
+---
+// Marcador de la sección «Tiempo»: el agente de esta área sustituye la página
+// por su isla (ver web/README.md, «Añadir una ruta»).
+import UnderConstruction from "@/components/states/UnderConstruction.astro";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "" } = Astro.params;
+const items = [
+	"Lista de entradas de tiempo con filtros por proyecto, tarea y fechas.",
+	"Entradas manuales y corrección de las existentes.",
+	"Resumen de horas por proyecto y por día, en la zona del workspace.",
+	"Horas facturables frente a no facturables.",
+];
+---
+
+<AppLayout title="Tiempo" ws={ws}>
+	<UnderConstruction
+		ws={ws}
+		title="Tiempo"
+		lead="Tus horas, entrada a entrada: lo que corrió el temporizador y lo que añadas a mano, por día y por proyecto."
+		items={items}
+	/>
+</AppLayout>

@@ -1,0 +1,12 @@
+---
+import { RegisterForm } from "@/features/auth/RegisterForm";
+import AuthLayout from "@/layouts/AuthLayout.astro";
+import { safeNext } from "@/lib/routes";
+
+const raw = Astro.url.searchParams.get("next");
+const next = raw ? safeNext(raw, "") || null : null;
+---
+
+<AuthLayout title="Crear cuenta">
+	<RegisterForm client:load next={next} />
+</AuthLayout>

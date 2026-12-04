@@ -141,6 +141,19 @@ async fn openapi_contract_is_served_as_json() {
     assert_eq!(body["info"]["title"], "Speed-Breaker API");
 }
 
+/// El cliente web se genera desde `web/src/lib/api/openapi.json`. Si el
+/// contrato cambia y nadie ejecuta `make openapi`, esta prueba lo detecta.
+#[test]
+fn openapi_contract_committed_for_the_web_client_is_up_to_date() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/web/src/lib/api/openapi.json");
+    let committed = std::fs::read_to_string(path).expect("web/src/lib/api/openapi.json exists");
+    let current = speed_breaker::api::openapi::pretty_json();
+    assert!(
+        committed.trim_end() == current.trim_end(),
+        "web/src/lib/api/openapi.json está desfasado: ejecuta `make openapi`"
+    );
+}
+
 #[tokio::test]
 async fn scalar_docs_page_is_served() {
     let response = send(build_router(unreachable_state()), "/docs").await;

@@ -1,0 +1,23 @@
+---
+// Marcador de la sección «Páginas»: el agente de esta área sustituye la página
+// por su isla (ver web/README.md, «Añadir una ruta»).
+import UnderConstruction from "@/components/states/UnderConstruction.astro";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "" } = Astro.params;
+const items = [
+	"Árbol de páginas con páginas hijas.",
+	"Editor de bloques: párrafos, encabezados, listas, checklist, cita, código y divisor.",
+	"Menciones a páginas, proyectos, tareas, transacciones y cuentas.",
+	"Páginas archivadas y su restauración.",
+];
+---
+
+<AppLayout title="Páginas" ws={ws}>
+	<UnderConstruction
+		ws={ws}
+		title="Páginas"
+		lead="Notas y documentos de cada proyecto, en árbol, con bloques y menciones a proyectos, tareas y transacciones."
+		items={items}
+	/>
+</AppLayout>

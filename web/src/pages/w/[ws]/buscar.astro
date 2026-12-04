@@ -1,0 +1,22 @@
+---
+// Marcador de la sección «Buscar»: el agente de esta área sustituye la página
+// por su isla (ver web/README.md, «Añadir una ruta»).
+import UnderConstruction from "@/components/states/UnderConstruction.astro";
+import AppLayout from "@/layouts/AppLayout.astro";
+
+const { ws = "" } = Astro.params;
+const items = [
+	"Resultados ordenados por relevancia, con el término resaltado.",
+	"Filtros por página padre.",
+	"Mientras tanto, la paleta ⌘K ya busca páginas.",
+];
+---
+
+<AppLayout title="Buscar" ws={ws}>
+	<UnderConstruction
+		ws={ws}
+		title="Buscar"
+		lead="Búsqueda en todas tus páginas, sin tildes y por prefijo, con el fragmento donde aparece cada término."
+		items={items}
+	/>
+</AppLayout>

@@ -59,7 +59,7 @@ Comprueba: `curl https://<dominio>/health` → `{"status":"ok"}` y `https://<dom
 ## 5. Publicar una versión
 
 1. Rama `release/X.Y.Z` desde `develop`, merge a `main` y tag `vX.Y.Z` (ver CONTRIBUTING.md).
-2. El tag dispara el CI, que publica `DOCKERHUB_REPO:X.Y.Z` (amd64 y arm64) en Docker Hub.
+2. El tag dispara el CI, que publica `DOCKERHUB_REPO:X.Y.Z` (API) y `DOCKERHUB_REPO-web:X.Y.Z` (interfaz web, ADR 0014), amd64 y arm64, en Docker Hub. Caddy envía `/api/*`, `/docs*`, `/health` y `/ready` a la API y el resto a la web; `APP_BASE_URL` es el dominio público.
 3. Despliega esa versión:
 
 ```bash

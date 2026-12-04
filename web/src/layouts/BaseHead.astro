@@ -1,0 +1,24 @@
+---
+import { ClientRouter } from "astro:transitions";
+import "@/styles/global.css";
+
+interface Props {
+	title: string;
+	description?: string;
+}
+
+const {
+	title,
+	description = "Speed-Breaker: tu día de trabajo, tus horas y lo que te rinde cada cliente.",
+} = Astro.props;
+---
+
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
+<meta name="theme-color" content="#0b0b0f" />
+<meta name="description" content={description} />
+<meta name="robots" content="noindex" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<title>{title} · Speed-Breaker</title>
+<ClientRouter fallback="swap" />

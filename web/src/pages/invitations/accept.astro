@@ -1,0 +1,9 @@
+---
+// Enlace de los correos de invitación de la API: `${APP_BASE_URL}/invitations/accept?token=…`
+// (src/modules/identity/application.rs). La ruta de la web es /invitacion;
+// esta solo redirige conservando el token, así la API no cambia.
+import { routes } from "@/lib/routes";
+
+const token = Astro.url.searchParams.get("token") ?? "";
+return Astro.redirect(token ? routes.invitation(token) : "/invitacion", 302);
+---
