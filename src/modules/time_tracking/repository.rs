@@ -302,22 +302,33 @@ pub async fn list_entries(
         .await
 }
 
-/// Segundos por día (UTC) y proyecto de las entradas cerradas que se solapan con
-/// `[from, to]`. Una entrada que cruza la medianoche se reparte entre los días.
+/// Límites de los días de un resumen, ya calculados en la zona del workspace:
+/// el día `dates[i]` ocupa `[starts[i], ends[i])` en UTC.
+#[derive(Debug, Clone, Default)]
+pub struct DayBoundsRow {
+    pub dates: Vec<NaiveDate>,
+    pub starts: Vec<DateTime<Utc>>,
+    pub ends: Vec<DateTime<Utc>>,
+}
+
+/// Segundos por día local y proyecto de las entradas cerradas que se solapan con
+/// los días de `days`. Una entrada que cruza la medianoche local se reparte
+/// entre los días.
 pub async fn day_slices(
     exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
-    from: NaiveDate,
-    to: NaiveDate,
+    days: &DayBoundsRow,
     user_id: Option<Uuid>,
     project_id: Option<Uuid>,
 ) -> sqlx::Result<Vec<DaySliceRow>> {
+    let (Some(range_start), Some(range_end)) = (days.starts.first(), days.ends.last()) else {
+        return Ok(Vec::new());
+    };
     sqlx::query_as::<_, DaySliceRow>(
         "WITH days AS (
-             SELECT g::date AS day,
-                    g AT TIME ZONE 'UTC' AS day_start,
-                    (g + interval '1 day') AT TIME ZONE 'UTC' AS day_end
-             FROM generate_series($2::date::timestamp, $3::date::timestamp, interval '1 day') AS g
+             SELECT day, day_start, day_end
+             FROM unnest($2::date[], $3::timestamptz[], $4::timestamptz[])
+                  AS d(day, day_start, day_end)
          ),
          slices AS (
              SELECT d.day, e.project_id, e.billable,
@@ -327,10 +338,10 @@ pub async fn day_slices(
              JOIN days d ON e.started_at < d.day_end AND e.stopped_at > d.day_start
              WHERE e.workspace_id = $1
                AND e.stopped_at IS NOT NULL
-               AND e.started_at < ($3::date + 1)::timestamp AT TIME ZONE 'UTC'
-               AND e.stopped_at > $2::date::timestamp AT TIME ZONE 'UTC'
-               AND ($4::uuid IS NULL OR e.user_id = $4)
-               AND ($5::uuid IS NULL OR e.project_id = $5)
+               AND e.started_at < $6
+               AND e.stopped_at > $5
+               AND ($7::uuid IS NULL OR e.user_id = $7)
+               AND ($8::uuid IS NULL OR e.project_id = $8)
          )
          SELECT day AS date, project_id,
                 round(sum(secs))::bigint AS seconds,
@@ -340,8 +351,11 @@ pub async fn day_slices(
          ORDER BY day, project_id NULLS FIRST",
     )
     .bind(workspace_id)
-    .bind(from)
-    .bind(to)
+    .bind(&days.dates)
+    .bind(&days.starts)
+    .bind(&days.ends)
+    .bind(range_start)
+    .bind(range_end)
     .bind(user_id)
     .bind(project_id)
     .fetch_all(exec)

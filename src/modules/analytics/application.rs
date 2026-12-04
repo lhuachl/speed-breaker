@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use sqlx::PgPool;
@@ -18,9 +18,11 @@ use crate::modules::analytics::domain::{
     self, EconomicsWindow, HoursFacts, Rate, TransactionFacts, round_to_scale,
 };
 use crate::modules::finance::application::{self as finance, TransactionStatus};
+use crate::modules::identity::application as identity;
 use crate::modules::projects::application as projects;
 use crate::modules::time_tracking::application as time_tracking;
 use crate::shared::errors::AppError;
+use crate::shared::time::local_date;
 
 /// Decimales de una divisa que Finance no conoce (por ejemplo, la tarifa de un
 /// proyecto en una divisa que no está en el catálogo).
@@ -87,14 +89,17 @@ pub struct ProjectEconomicsView {
     pub project_id: Uuid,
     /// Nombre del proyecto.
     pub project_name: String,
-    /// Primer día (UTC) de las transacciones; `null` sin límite.
+    /// Primer día (local) de las transacciones; `null` sin límite.
     pub from: Option<NaiveDate>,
-    /// Último día (UTC) de las transacciones; `null` sin límite.
+    /// Último día (local) de las transacciones; `null` sin límite.
     pub to: Option<NaiveDate>,
-    /// Primer día (UTC) de las horas.
+    /// Primer día (local) de las horas.
     pub hours_from: NaiveDate,
-    /// Último día (UTC) de las horas.
+    /// Último día (local) de las horas.
     pub hours_to: NaiveDate,
+    /// Zona horaria IANA del workspace con la que se cortaron los días.
+    #[schema(example = "America/La_Paz")]
+    pub timezone: String,
     /// Transacciones vigentes que se sumaron.
     pub transactions_counted: usize,
     /// Transacciones de la ventana excluidas por estar revertidas.
@@ -109,7 +114,8 @@ pub struct ProjectEconomicsView {
 
 // -------------------------------------------------------------- casos de uso
 
-/// Economía de un proyecto del workspace en la ventana `from`/`to` (días UTC).
+/// Economía de un proyecto del workspace en la ventana `from`/`to` (días locales
+/// en la zona horaria del workspace). Los valores por defecto cuentan desde hoy.
 ///
 /// `NotFound` si el proyecto no existe en el workspace. Validación (422) si
 /// `to < from` o si la ventana de horas supera 366 días.
@@ -120,7 +126,22 @@ pub async fn project_economics(
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
 ) -> Result<ProjectEconomicsView, AppError> {
-    let window = EconomicsWindow::resolve(from, to, Utc::now().date_naive())?;
+    project_economics_at(db, workspace_id, project_id, from, to, Utc::now()).await
+}
+
+/// [`project_economics`] con el reloj explícito: «hoy» es el día local de `now`
+/// en la zona del workspace. Permite probar los valores por defecto sin
+/// depender de la hora a la que se ejecuta la prueba.
+pub async fn project_economics_at(
+    db: &PgPool,
+    workspace_id: Uuid,
+    project_id: Uuid,
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
+    now: DateTime<Utc>,
+) -> Result<ProjectEconomicsView, AppError> {
+    let tz = identity::workspace_timezone(db, workspace_id).await?;
+    let window = EconomicsWindow::resolve(from, to, local_date(now, tz), tz)?;
     let project = projects::find_project_ref(db, workspace_id, project_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -138,16 +159,21 @@ pub async fn project_economics(
             })
             .collect();
 
-    let hours =
-        time_tracking::hours_by_project(db, workspace_id, window.hours_from, window.hours_to)
-            .await?
-            .into_iter()
-            .find(|row| row.project_id == Some(project_id))
-            .map(|row| HoursFacts {
-                seconds: row.seconds,
-                billable_seconds: row.billable_seconds,
-            })
-            .unwrap_or_default();
+    let hours = time_tracking::hours_by_project(
+        db,
+        workspace_id,
+        Some(project_id),
+        window.hours_from,
+        window.hours_to,
+    )
+    .await?
+    .into_iter()
+    .find(|row| row.project_id == Some(project_id))
+    .map(|row| HoursFacts {
+        seconds: row.seconds,
+        billable_seconds: row.billable_seconds,
+    })
+    .unwrap_or_default();
 
     let rate = project.hourly_rate.as_ref().map(|money| Rate {
         amount: money.amount(),
@@ -174,6 +200,7 @@ pub async fn project_economics(
         to: window.to,
         hours_from: window.hours_from,
         hours_to: window.hours_to,
+        timezone: tz.name().to_owned(),
         transactions_counted: economics.counted,
         transactions_reversed: economics.reversed,
         currencies: economics
