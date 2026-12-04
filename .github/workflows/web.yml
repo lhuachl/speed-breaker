@@ -1,0 +1,157 @@
+# Interfaz web (web/, ADR 0014): tipos, lint, pruebas unitarias, build, que el
+# cliente tipado coincide con el contrato OpenAPI y E2E con Playwright contra
+# la API y la web en Docker. Sin secretos ni servicios externos.
+name: Web
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  check:
+    name: Tipos, lint, pruebas y build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # La versión de pnpm sale de `packageManager` en web/package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: El cliente tipado está generado desde openapi.json
+        run: |
+          pnpm gen:api
+          git diff --exit-code -- src/lib/api/schema.d.ts \
+            || { echo "::error::schema.d.ts desfasado: ejecuta make openapi"; exit 1; }
+
+      - name: astro check y Biome
+        run: pnpm check
+
+      - name: Vitest
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+  openapi:
+    name: openapi.json coincide con la API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain de Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustc --version
+
+      - name: Caché de cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # `speed-breaker openapi` no necesita base de datos ni configuración.
+      - name: Regenerar el contrato y comparar
+        run: |
+          cargo run --quiet --locked -- openapi > web/src/lib/api/openapi.json
+          git diff --exit-code -- web/src/lib/api/openapi.json \
+            || { echo "::error::openapi.json desfasado: ejecuta make openapi"; exit 1; }
+
+  e2e:
+    name: E2E con Playwright (API + web en Docker)
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      E2E_IMAGE: speed-breaker:e2e
+      WEB_E2E_IMAGE: speed-breaker-web:e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Misma caché (scope por defecto) que el job de imagen de ci.yml y e2e.yml.
+      - name: Imagen de la API
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: ${{ env.E2E_IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Imagen de la web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: web
+          push: false
+          load: true
+          tags: ${{ env.WEB_E2E_IMAGE }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Dependencias y navegador de Playwright
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Playwright contra el stack
+        env:
+          E2E_SKIP_BUILD: "1"
+          CI: "true"
+        run: web/e2e/run.sh
+
+      - name: Subir el informe de Playwright
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-${{ github.run_number }}
+          path: |
+            web/playwright-report/
+            web/test-results/
+          if-no-files-found: warn
+          retention-days: 14
