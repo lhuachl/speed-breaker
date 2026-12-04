@@ -181,6 +181,10 @@ path = "tests/e2e*.rs"
 category = "e2e"
 
 [[defaults]]
+path = "tests/database*.rs"
+category = "rendimiento"
+
+[[defaults]]
 path = "tests/perf*.rs"
 category = "rendimiento"
 

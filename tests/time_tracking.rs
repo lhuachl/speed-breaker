@@ -693,6 +693,44 @@ async fn entries_are_filtered_and_paginated(db: PgPool) {
 // ----------------------------------------------------------------- resumen
 
 #[sqlx::test]
+async fn an_entry_longer_than_the_range_counts_only_the_days_inside(db: PgPool) {
+    let alice = register(&db, "long-entry@example.com").await;
+    let ws = personal_workspace_id(&db, &alice).await;
+    let client = Client::with_token(&db, &alice.access);
+
+    // Empieza antes del rango y termina después: cuenta 24 h por cada día del rango.
+    create_entry(
+        &client,
+        &ws,
+        json!({ "started_at": "2026-11-30T22:00:00Z", "stopped_at": "2026-12-03T02:00:00Z" }),
+    )
+    .await;
+    // Termina justo en la medianoche en que empieza el rango: no cuenta.
+    create_entry(
+        &client,
+        &ws,
+        json!({ "started_at": "2026-11-30T20:00:00Z", "stopped_at": "2026-12-01T00:00:00Z" }),
+    )
+    .await;
+
+    let (status, summary) = client
+        .get(&format!(
+            "{}/time/summary?from=2026-12-01&to=2026-12-02",
+            base(&ws)
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{summary}");
+    assert_eq!(summary["total_seconds"], 2 * 86_400);
+    assert_eq!(
+        summary["days"],
+        json!([
+            { "date": "2026-12-01", "project_id": null, "seconds": 86400, "billable_seconds": 0, "hours": "24.00" },
+            { "date": "2026-12-02", "project_id": null, "seconds": 86400, "billable_seconds": 0, "hours": "24.00" }
+        ])
+    );
+}
+
+#[sqlx::test]
 async fn the_summary_splits_hours_by_project_and_day(db: PgPool) {
     let alice = register(&db, "summary@example.com").await;
     let ws = personal_workspace_id(&db, &alice).await;
