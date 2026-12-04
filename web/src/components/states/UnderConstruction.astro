@@ -1,0 +1,45 @@
+---
+/**
+ * Sección aún sin construir. Nombra lo que vivirá aquí (cada cosa con su
+ * marca de pendiente) para que la ruta no sea un callejón. Los agentes de
+ * cada área sustituyen la página entera por su isla.
+ */
+import { routes } from "@/lib/routes";
+
+interface Props {
+	ws: string;
+	title: string;
+	lead: string;
+	items: string[];
+}
+
+const { ws, title, lead, items } = Astro.props;
+---
+
+<div class="flex flex-col gap-8 p-4 sm:p-7">
+	<div class="flex flex-wrap items-end gap-x-5 gap-y-3">
+		<h1 class="display text-[72px] leading-[0.82] sm:text-[104px] xl:text-[132px]">{title}</h1>
+		<span class="mb-2 bg-ink-naranja px-2 py-1 text-[11px] font-extrabold tracking-[0.08em] text-ground uppercase">
+			En construcción
+		</span>
+	</div>
+	<p class="max-w-[62ch] text-base text-paper-2">{lead}</p>
+	<section aria-labelledby="coming-title" class="max-w-2xl border border-rule p-[18px]">
+		<h2 id="coming-title" class="display mb-4 text-[30px] leading-none">Lo que vivirá aquí</h2>
+		<ul class="flex flex-col">
+			{
+				items.map((item) => (
+					<li class="flex items-start gap-3 border-b border-rule-soft py-2.5 last:border-b-0">
+						<span aria-hidden="true" class="mt-[3px] inline-block size-3.5 shrink-0 border-2 border-paper" />
+						<span class="text-paper-2">{item}</span>
+					</li>
+				))
+			}
+		</ul>
+	</section>
+	<p class="text-sm text-paper-3">
+		Mientras tanto, <a href={routes.hoy(ws)} class="font-semibold text-paper underline">vuelve a Hoy</a> o
+		pulsa <kbd class="border border-rule px-1.5 py-0.5 text-[11px] text-paper-2">⌘K</kbd> para ir a cualquier
+		parte y manejar el temporizador.
+	</p>
+</div>

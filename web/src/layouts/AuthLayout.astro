@@ -1,0 +1,56 @@
+---
+/**
+ * Pantallas sin sesión (entrar, registro, invitación): el cartel a la
+ * izquierda y el formulario a la derecha; en móvil, uno encima del otro.
+ */
+import BaseHead from "./BaseHead.astro";
+
+interface Props {
+	title: string;
+}
+
+const { title } = Astro.props;
+---
+
+<!doctype html>
+<html lang="es">
+	<head>
+		<BaseHead title={title} />
+	</head>
+	<body class="min-h-dvh">
+		<div class="grid min-h-dvh lg:grid-cols-[minmax(0,1.1fr)_minmax(420px,0.9fr)]">
+			<header class="flex flex-col justify-between gap-10 border-b border-rule bg-rail px-5 py-8 sm:px-10 lg:border-r lg:border-b-0 lg:px-14 lg:py-14">
+				<p
+					class="display ink-bands-brand w-fit text-[64px] leading-[0.86] sm:text-[96px] xl:text-[136px]"
+					aria-label="Speed-Breaker"
+				>
+					Speed<br />Breaker
+				</p>
+				<div class="hidden max-w-[34rem] flex-col gap-5 lg:flex">
+					<p class="text-xl leading-snug font-semibold text-paper">
+						Lo que haces hoy, cuánto llevas y cuánto te rinde cada cliente por hora.
+					</p>
+					<ul class="flex flex-col gap-2.5 text-paper-3">
+						<li class="flex items-center gap-3">
+							<span aria-hidden="true" class="size-3.5 shrink-0 bg-ink-fucsia"></span>Proyectos y tareas de
+							cada cliente, con su tinta.
+						</li>
+						<li class="flex items-center gap-3">
+							<span aria-hidden="true" class="size-3.5 shrink-0 bg-ink-amarillo"></span>El temporizador
+							siempre a un gesto.
+						</li>
+						<li class="flex items-center gap-3">
+							<span aria-hidden="true" class="size-3.5 shrink-0 bg-ink-verde"></span>Ingresos y gastos
+							cruzados con tus horas.
+						</li>
+					</ul>
+				</div>
+			</header>
+			<main id="contenido" class="flex items-start justify-center px-5 py-10 sm:px-10 lg:items-center lg:py-14">
+				<div class="w-full max-w-[420px]">
+					<slot />
+				</div>
+			</main>
+		</div>
+	</body>
+</html>

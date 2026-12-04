@@ -1,0 +1,80 @@
+---
+/**
+ * Marco de la app (ADR 0014): riel negro de 232 px y barra superior de 64 px,
+ * dos islas React que persisten entre navegaciones (`transition:persist`) y
+ * comparten la caché de TanStack Query con la isla de la pantalla.
+ *
+ * Las islas con datos son `client:only="react"`: comparten un QueryClient, y
+ * una isla que hidrata tarde podría encontrar en caché datos que el servidor
+ * no tenía (error de hidratación). El servidor pinta el marco y huecos de carga.
+ *
+ * Uso en una ruta de `/w/[ws]/…`:
+ *   <AppLayout title="Proyectos" ws={ws}>
+ *     <MiIsla client:only="react" ws={ws}><ScreenFallback slot="fallback" /></MiIsla>
+ *   </AppLayout>
+ */
+import AppRail from "@/components/shell/AppRail";
+import TopBar from "@/components/shell/TopBar";
+import { routes } from "@/lib/routes";
+import BaseHead from "./BaseHead.astro";
+
+interface Props {
+	title: string;
+	ws: string;
+}
+
+const { title, ws } = Astro.props;
+const path = Astro.url.pathname;
+---
+
+<!doctype html>
+<html lang="es">
+	<head>
+		<BaseHead title={title} />
+	</head>
+	<body class="min-h-dvh">
+		<a
+			href="#contenido"
+			class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-ink-amarillo focus:px-3 focus:py-2 focus:font-bold focus:text-ground"
+		>
+			Saltar al contenido
+		</a>
+		<div class="grid min-h-dvh lg:grid-cols-[232px_minmax(0,1fr)]">
+			<aside
+				class="sticky top-0 hidden h-dvh overflow-y-auto border-r border-rule bg-rail lg:block"
+				aria-label="Navegación principal"
+				transition:persist={`rail-${ws}`}
+			>
+				<AppRail client:only="react" ws={ws} initialPath={path}>
+					<div slot="fallback" class="flex flex-col gap-[22px] px-4 py-5">
+						<a href={routes.hoy(ws)} class="display ink-bands-brand block w-fit text-[34px] leading-[0.9]">
+							Speed<br />Breaker
+						</a>
+						<div class="skeleton-ink h-[42px] w-full"></div>
+						<div class="flex flex-col gap-2">
+							<div class="skeleton-ink h-8 w-full"></div>
+							<div class="skeleton-ink h-8 w-full"></div>
+							<div class="skeleton-ink h-8 w-full"></div>
+						</div>
+					</div>
+				</AppRail>
+			</aside>
+			<div class="flex min-w-0 flex-col">
+				<header
+					class="sticky top-0 z-30 border-b border-rule bg-ground"
+					transition:persist={`topbar-${ws}`}
+				>
+					<TopBar client:only="react" ws={ws} initialPath={path}>
+						<div slot="fallback" class="flex h-16 items-center gap-4 px-4 lg:px-7">
+							<div class="h-10 w-full max-w-[460px] border border-field"></div>
+							<div class="skeleton-ink ml-auto hidden h-12 w-[320px] sm:block"></div>
+						</div>
+					</TopBar>
+				</header>
+				<main id="contenido" tabindex="-1" class="flex-1 pb-16 outline-none sm:pb-0">
+					<slot />
+				</main>
+			</div>
+		</div>
+	</body>
+</html>
