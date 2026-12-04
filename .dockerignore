@@ -10,3 +10,4 @@ scripts/
 tests/
 *.log
 .venv-e2e/
+web/
