@@ -91,6 +91,39 @@ Los informes no se versionan (`reports/` está en `.gitignore`). En CI se public
 
 Las pruebas de integración usan `#[sqlx::test]`: cada test recibe su propia base de datos con las migraciones aplicadas.
 
+### E2E y contrato (`make e2e`)
+
+Prueba la **imagen de producción** tal como se despliega: la construye, la levanta con PostgreSQL y Mailpit ([scripts/e2e/compose.yml](scripts/e2e/compose.yml), puerto 8097), espera a `/ready` y ejecuta [scripts/e2e/smoke.py](scripts/e2e/smoke.py):
+
+- Recorre los flujos principales: registro, login, refresh y logout; workspace, API key e invitación por correo (el token se lee de Mailpit); cuentas con saldo inicial, ingreso, gasto, transferencia, cambio USD→BOB, reversión y repetición con `Idempotency-Key`; cashflow, patrimonio con conversión y estado de presupuesto; proyectos, tareas, temporizador y entradas manuales; economía del proyecto; páginas, bloques, menciones, backlinks y búsqueda; aislamiento entre usuarios y sobre de error con `request_id`.
+- Comprueba las **cifras de negocio**, no solo los códigos HTTP: saldos, neto, neto por hora, horas y presupuesto restante.
+- Valida **cada respuesta JSON contra el contrato** que sirve la propia instancia (`/api/v1/openapi.json`). Resuelve los `$ref`, aplica el esquema del estado devuelto, señala estados no documentados y campos que el esquema no declara, y exige el sobre de error en toda respuesta 4xx/5xx. Un desajuste muestra la ruta JSON, el valor y la regla incumplida.
+
+Usa Python 3 con un entorno virtual (`.venv-e2e`, que se crea solo). La única dependencia es `jsonschema` ([requirements](scripts/e2e/requirements.txt)). Variables útiles: `E2E_KEEP=1` deja el entorno en marcha y `E2E_SKIP_BUILD=1` reutiliza la imagen `speed-breaker:e2e`. Contra una instancia que ya está en marcha:
+
+```bash
+python3 scripts/e2e/smoke.py --base-url http://localhost:8080 --mailpit-url http://localhost:8025
+```
+
+El informe queda en `reports/e2e/latest.md` y, si algo falla, los logs de los contenedores en `reports/e2e/containers.log`.
+
+### Rendimiento (`make perf`)
+
+Requiere [oha](https://github.com/hatoo/oha) (`cargo install oha` o el binario de su release). [scripts/perf/run.sh](scripts/perf/run.sh) levanta la imagen con PostgreSQL (con `pg_stat_statements` y `auto_explain`) y sigue estos pasos:
+
+1. **Seed** ([seed.py](scripts/perf/seed.py)) por la API, con las mismas reglas del ledger que en producción. Crea un workspace con 3 años de historia: 20 cuentas en USD/BOB/EUR, 30 categorías, tipos de cambio mensuales, 20 presupuestos, ~50k transacciones (con reversos), 200 proyectos, 5k tareas, 30k entradas de tiempo, 2k vínculos proyecto↔transacción y 2k páginas con ~50k bloques. `PERF_SCALE=0.1` lo reduce para una prueba rápida.
+2. **Medición** ([bench.py](scripts/perf/bench.py)) con oha (`PERF_DURATION=10s`, `PERF_CONNECTIONS=8`) de los endpoints pesados: cuentas con saldos, patrimonio, cashflow anual, estado de presupuesto, transacciones paginadas, economía del proyecto, resumen de horas, búsqueda y backlinks. Genera una tabla p50/p95/p99, rps y errores. Falla si algún p95 supera su umbral en [thresholds.json](scripts/perf/thresholds.json).
+3. **Planes** ([explain.py](scripts/perf/explain.py)): `EXPLAIN (ANALYZE, BUFFERS)` de las consultas reales de cada endpoint, capturados con `auto_explain`, y el top de `pg_stat_statements`.
+
+Resultados en `reports/perf/`: `results.md`, `results.json`, `explain.md` y `state.json`. Los umbrales salen de mediciones locales con un margen de ~3x y un mínimo de 100 ms. Si cambias el volumen o la concurrencia, recalibra (el comentario de `thresholds.json` lo explica).
+
+### En GitHub Actions
+
+| Workflow | Cuándo | Qué |
+|---|---|---|
+| [e2e.yml](.github/workflows/e2e.yml) | push y PR a `develop`/`main` | Construye la imagen (buildx, caché gha), ejecuta `scripts/e2e/run.sh`, publica el informe en el resumen del job y sube el informe y los logs como artefacto |
+| [perf.yml](.github/workflows/perf.yml) | manual (`scale`, `duration`) y los lunes | Construye la imagen, instala oha (versión fija y verificada por SHA-256) y ejecuta `scripts/perf/run.sh`; la tabla y los planes van al resumen y a un artefacto |
+
 ## Documentación
 
 - **API (contrato):** OpenAPI generado desde el código, en `/api/v1/openapi.json`, y navegable con Scalar en `/docs`.

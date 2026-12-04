@@ -1,10 +1,10 @@
 # Atajos de desarrollo. `make help` lista los objetivos.
 
 .DEFAULT_GOAL := help
-.PHONY: help up down run test test-quick lint fmt docs docker
+.PHONY: help up down run test test-quick lint fmt docs docker e2e perf
 
 help: ## Muestra esta ayuda
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
 
 up: ## Levanta PostgreSQL y Mailpit de desarrollo
 	docker compose up -d db mailpit
@@ -33,3 +33,9 @@ docs: ## Genera la documentación rustdoc en target/doc y la abre
 
 docker: ## Construye la imagen de producción local (speed-breaker:local)
 	docker build -t speed-breaker:local .
+
+e2e: ## Smoke E2E + contrato OpenAPI contra la imagen de producción (Docker, puerto 8097)
+	./scripts/e2e/run.sh
+
+perf: ## Seed de volumen + latencias con oha + EXPLAIN contra la imagen (requiere oha)
+	./scripts/perf/run.sh

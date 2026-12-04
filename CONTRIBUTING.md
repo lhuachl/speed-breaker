@@ -19,6 +19,9 @@
 
 - **CI** (`.github/workflows/ci.yml`), en cada push y PR a `develop` o `main`: ejecuta `make test` contra PostgreSQL, sube el informe de pruebas como artefacto y lo muestra en el resumen del job. También comprueba que la imagen Docker se construye.
 - **Release** (`.github/workflows/release.yml`), al crear un tag `vX.Y.Z`: repite la verificación y, si pasa, publica la imagen `amd64` y `arm64` en Docker Hub con las etiquetas `X.Y.Z`, `X.Y` y `latest`.
+- **E2E** (`.github/workflows/e2e.yml`), en cada push y PR a `develop` o `main`: construye la imagen de producción, la arranca con PostgreSQL y Mailpit y ejecuta el smoke con verificación de contrato (`make e2e` en local). Detecta una imagen que compila pero no arranca, no migra o no cumple su OpenAPI.
+- **Perf** (`.github/workflows/perf.yml`), a mano y cada lunes: siembra volumen realista, mide los endpoints pesados con oha y falla si algún p95 supera `scripts/perf/thresholds.json` (`make perf` en local).
+- Las acciones de terceros de `e2e.yml` y `perf.yml` se fijan por SHA completo con un comentario `# vX.Y.Z`.
 - Configuración del repositorio en GitHub: variable `DOCKERHUB_REPO`, secretos `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN`.
 
 ## Commits (Conventional Commits)
