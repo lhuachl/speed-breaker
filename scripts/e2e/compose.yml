@@ -1,0 +1,60 @@
+# Entorno efímero para las pruebas E2E y de rendimiento: la imagen de
+# producción tal cual, PostgreSQL 17 y Mailpit. Lo usan `make e2e`, `make perf`
+# y los workflows e2e.yml y perf.yml.
+#
+#   E2E_IMAGE=speed-breaker:e2e docker compose -f scripts/e2e/compose.yml up -d --wait
+#
+# Los datos viven en tmpfs: cada `up` empieza con una base de datos vacía y
+# `down -v` no deja nada. Ningún secreto real: valores solo para pruebas.
+
+name: ${E2E_PROJECT:-speed-breaker-e2e}
+
+services:
+  app:
+    image: ${E2E_IMAGE:-speed-breaker:e2e}
+    environment:
+      APP_ENV: production
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8080"
+      LOG_FILTER: ${E2E_LOG_FILTER:-info}
+      DATABASE_URL: postgres://speed:speed@db:5432/speed_breaker
+      DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-10}
+      # Secreto de prueba (no es de ningún entorno real).
+      JWT_SECRET: e2e-only-jwt-secret-0123456789abcdef0123456789abcdef
+      # Valor de producción por defecto (20) con margen para relanzar la prueba.
+      RATE_LIMIT_AUTH_PER_MINUTE: ${RATE_LIMIT_AUTH_PER_MINUTE:-60}
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_SECURITY: none
+      MAIL_FROM: Speed-Breaker E2E <no-reply@e2e.local>
+      APP_BASE_URL: http://localhost:${E2E_PORT:-8097}
+    ports:
+      - "127.0.0.1:${E2E_PORT:-8097}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    # La imagen trae HEALTHCHECK (`speed-breaker healthcheck`); `up --wait` lo espera.
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: speed
+      POSTGRES_PASSWORD: speed
+      POSTGRES_DB: speed_breaker
+    # Puerto publicado solo en loopback: el seed y EXPLAIN de perf lo usan.
+    ports:
+      - "127.0.0.1:${E2E_DB_PORT:-55432}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U speed -d speed_breaker"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:${E2E_MAILPIT_PORT:-58025}:8025"
