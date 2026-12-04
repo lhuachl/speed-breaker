@@ -46,6 +46,8 @@ pub struct ArchivedQuery {
 #[into_params(parameter_in = Query)]
 pub struct SearchQuery {
     /// Texto a buscar (sintaxis de buscador web: `"frase exacta"`, `-excluir`, `or`).
+    /// Sin distinguir acentos ni mayúsculas; cada término busca por prefijo
+    /// (`gasto` encuentra `gastos` y `Gastó`) y todos deben aparecer.
     pub q: String,
     /// Número máximo de resultados (1 a 50, 20 por defecto).
     pub limit: Option<u32>,
@@ -457,6 +459,13 @@ pub async fn delete_link(
 // ------------------------------------------------------------------ búsqueda
 
 /// Búsqueda de texto completo en títulos y bloques de las páginas no archivadas.
+///
+/// No distingue acentos ni mayúsculas (`credito` encuentra `Crédito` y al
+/// revés) y cada término busca por prefijo (`gasto` encuentra `gastos`, `cred`
+/// encuentra `crédito`). Los términos se combinan con AND; se admiten
+/// `"frase exacta"`, `-excluir` y `or`. Cualquier otro signo se ignora: una
+/// consulta sin palabras devuelve una lista vacía. El fragmento conserva el
+/// texto original, con acentos, y marca los términos con `<b>`.
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{workspace_id}/search", tag = "pages",
     security(("bearer" = [])),

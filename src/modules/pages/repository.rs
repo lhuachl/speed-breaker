@@ -741,6 +741,15 @@ pub async fn delete_links_by_id(exec: impl PgExecutor<'_>, ids: &[Uuid]) -> sqlx
 
 /// Búsqueda de texto completo sobre títulos y texto de bloques de páginas no
 /// archivadas. Un acierto en el título pesa el doble que uno en un bloque.
+///
+/// Usa la configuración `pages_search` (`simple` más `unaccent`, ver la
+/// migración `pages_search_unaccent`): no distingue acentos ni mayúsculas.
+/// La consulta se construye en SQL, nunca concatenando texto del usuario:
+/// `websearch_to_tsquery` acepta cualquier entrada sin error y devuelve un
+/// `tsquery` válido, cuya forma de texto lleva cada lexema entre comillas
+/// simples (con `''` dentro). Añadir `:*` tras cada literal entrecomillado
+/// convierte todos los términos en prefijos sin tocar los operadores. Una
+/// consulta sin lexemas (solo signos) queda vacía y no encuentra nada.
 pub async fn search(
     exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
@@ -748,7 +757,13 @@ pub async fn search(
     limit: i64,
 ) -> sqlx::Result<Vec<SearchRow>> {
     sqlx::query_as::<_, SearchRow>(
-        "WITH q AS (SELECT websearch_to_tsquery('simple', $2) AS query),
+        "WITH typed AS (SELECT websearch_to_tsquery('pages_search', $2) AS query),
+         q AS (
+             SELECT CASE WHEN numnode(query) = 0 THEN query
+                         ELSE regexp_replace(query::text, '''(?:[^'']|'''')*''', '\\&:*', 'g')::tsquery
+                    END AS query
+             FROM typed
+         ),
          title_hits AS (
              SELECT p.id, ts_rank(p.search, q.query) AS rank
              FROM pages p CROSS JOIN q
@@ -768,7 +783,7 @@ pub async fn search(
                 CASE WHEN bh.body IS NULL THEN NULL
                      -- El texto se escapa como HTML antes de marcar los términos:
                      -- el fragmento es HTML seguro con solo las etiquetas <b>.
-                     ELSE ts_headline('simple',
+                     ELSE ts_headline('pages_search',
                                       replace(replace(replace(replace(bh.body,
                                           '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), '\"', '&quot;'),
                                       q.query,
