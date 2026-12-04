@@ -13,3 +13,5 @@ infra/ansible/inventory.ini
 infra/ansible/group_vars/all/vault.yml
 __pycache__/
 .venv-e2e/
+# Revisiones de diseño (capturas locales, no se versionan)
+.impeccable/review/

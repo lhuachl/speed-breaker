@@ -21,8 +21,9 @@
 |---|---|---|
 | **CI** (`ci.yml`) | push y PR a `develop` o `main` | `make test` contra PostgreSQL: informe de pruebas por categoría como artefacto y en el resumen del job. En paralelo, **cobertura** con cargo-llvm-cov (porcentaje total en el resumen; HTML y `lcov.info` como artefacto). Comprueba que la imagen Docker se construye. |
 | **Seguridad** (`security.yml`) | push y PR a `develop` o `main`, cada lunes y a mano | `cargo audit`, `cargo deny check` (`deny.toml`) y gitleaks sobre todo el historial (`.gitleaks.toml`). |
-| **Release** (`release.yml`) | tag `vX.Y.Z` | Repite la verificación y, si pasa, publica la imagen `amd64` y `arm64` en Docker Hub con las etiquetas `X.Y.Z`, `X.Y` y `latest`. |
+| **Release** (`release.yml`) | tag `vX.Y.Z` | Repite la verificación y, si pasa, publica las imágenes `amd64` y `arm64` de la API (`DOCKERHUB_REPO`) y de la web (`DOCKERHUB_REPO-web`) en Docker Hub con las etiquetas `X.Y.Z`, `X.Y` y `latest`. |
 | **E2E** (`e2e.yml`) | push y PR a `develop` o `main` | Construye la imagen de producción, la arranca con PostgreSQL y Mailpit y ejecuta el smoke con verificación del contrato OpenAPI (`make e2e` en local). Detecta una imagen que compila pero no arranca, no migra o no cumple su contrato. |
+| **Web** (`web.yml`) | push y PR a `develop` o `main` | Interfaz web: `astro check`, Biome, Vitest y build; que `openapi.json` y `schema.d.ts` coinciden con la API; Playwright contra la API y la web en Docker (`make web-e2e` en local). |
 | **Perf** (`perf.yml`) | cada lunes y a mano | Siembra volumen realista, mide los endpoints pesados con oha y falla si algún p95 supera `scripts/perf/thresholds.json` (`make perf` en local). |
 | **Dependabot** (`dependabot.yml`) | cada lunes | PRs contra `develop` para cargo, GitHub Actions y la imagen base del `Dockerfile`: uno agrupado con las versiones menores y de parche de cada ecosistema, y uno por cada versión mayor. |
 
@@ -60,6 +61,7 @@ Una rama se fusiona en `develop` solo si:
 4. Todo elemento público tiene documentación rustdoc (`///`). El lint `missing_docs` lo exige: sin ella, clippy falla. `make docs` genera y abre la documentación.
 5. Las decisiones de arquitectura nuevas tienen un ADR en `docs/adr/`.
 6. Se ejecutó `graphify update .` para mantener el grafo de código al día.
+7. Si la rama toca `web/`: `make web-test` en verde y, si cambia un flujo, `make web-e2e`. Si cambia el contrato de la API: `make openapi` y se commitean `openapi.json` y `schema.d.ts`.
 
 ## Reglas de código
 

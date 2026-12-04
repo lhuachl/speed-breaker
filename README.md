@@ -16,7 +16,8 @@ Life OS al estilo Notion, centrado en productividad y finanzas. Es un **monolito
 | 3 | Finance: ledger, cuentas, transferencias, cambios de divisa, presupuestos, cashflow, patrimonio | hecho |
 | 4 | Productividad: proyectos, tareas, registro de tiempo, páginas tipo Notion | hecho |
 | 4b | Integración Finance ↔ Productividad: transacciones vinculadas a proyectos, economía del proyecto, enlaces a proyectos, tareas, transacciones y cuentas | hecho |
-| 5–7 | Inversiones, metas, más analytics, intelligence, UI | pendiente |
+| 5–6 | Inversiones, metas, más analytics, intelligence | pendiente |
+| 7 | Interfaz web (`web/`): base, marco, Hoy y temporizador; el resto de secciones, en construcción | en curso |
 
 **To-do conocidos**
 
@@ -75,6 +76,29 @@ cargo run                     # aplica migraciones y escucha en APP_HOST:APP_POR
 - Salud: `GET /health` (proceso vivo) y `GET /ready` (base de datos disponible).
 - Contrato: `GET /api/v1/openapi.json`.
 - Documentación interactiva: `GET /docs` (Scalar).
+
+## Interfaz web
+
+La app web vive en [`web/`](web/README.md): Astro en modo servidor con islas React, Tailwind CSS 4, shadcn/ui y un cliente tipado generado desde el contrato OpenAPI. Es un **BFF** ([ADR 0014](docs/adr/0014-web-bff-and-session-cookies.md)): el navegador nunca ve un token; la sesión viaja en cookies `HttpOnly` y la web reenvía las llamadas a la API. Requisitos: Node 22.23+ (26 recomendado) y pnpm 12.
+
+```bash
+make up                                   # PostgreSQL y Mailpit
+APP_BASE_URL=http://localhost:4321 cargo run   # API en :8080; los correos enlazan a la web
+make web-dev                              # web en http://localhost:4321
+```
+
+| Variable (web) | Por defecto | Uso |
+|---|---|---|
+| `API_URL` | `http://localhost:8080` | Origen de la API |
+| `HOST`, `PORT` | `127.0.0.1`, `4321` | Dónde escucha la web |
+| `TRUST_FORWARDED_FOR` | `false` | `true` detrás de Caddy: la IP del cliente llega a la API para su rate limiting |
+| `REFRESH_TOKEN_TTL_SECONDS` | `1209600` | Vida de la cookie del refresh token (la misma que en la API) |
+
+- Rutas: `/entrar`, `/registro`, `/invitacion?token=…` y, por workspace, `/w/<id>/hoy`, `proyectos`, `tiempo`, `paginas`, `buscar`, `finanzas` y `ajustes`. `/` lleva a Hoy del workspace personal.
+- `APP_BASE_URL` de la API debe ser el origen de la web: los correos de invitación enlazan a `/invitations/accept?token=…` y la web lo redirige a `/invitacion`.
+- `make openapi` regenera `web/src/lib/api/openapi.json` (con `speed-breaker openapi`, sin base de datos) y `schema.d.ts`. Una prueba de Rust y otra de Vitest fallan si se desfasan.
+- `make web-test` ejecuta `astro check`, Biome y Vitest; `make web-e2e`, Playwright contra la API y la web en Docker ([web/e2e/compose.yml](web/e2e/compose.yml), puerto 4398).
+- En producción, Caddy envía `/api/*`, `/docs*`, `/health` y `/ready` a la API y el resto a la web (imagen `${DOCKERHUB_REPO}-web`).
 
 ## Pruebas
 
@@ -159,6 +183,7 @@ Resultados en `reports/perf/`: `results.md`, `results.json`, `explain.md` y `sta
 | Workflow | Cuándo | Qué |
 |---|---|---|
 | [e2e.yml](.github/workflows/e2e.yml) | push y PR a `develop`/`main` | Construye la imagen (buildx, caché gha), ejecuta `scripts/e2e/run.sh`, publica el informe en el resumen del job y sube el informe y los logs como artefacto |
+| [web.yml](.github/workflows/web.yml) | push y PR a `develop`/`main` | `astro check`, Biome, Vitest y build de la web; comprueba que `openapi.json` y `schema.d.ts` coinciden con la API; Playwright contra la API y la web en Docker, con el informe como artefacto |
 | [perf.yml](.github/workflows/perf.yml) | manual (`scale`, `duration`) y los lunes | Construye la imagen, instala oha (versión fija y verificada por SHA-256) y ejecuta `scripts/perf/run.sh`; la tabla y los planes van al resumen y a un artefacto |
 
 ## Documentación
@@ -180,6 +205,7 @@ src/
 migrations/         migraciones SQL versionadas
 tests/              pruebas de integración
 docs/adr/           decisiones de arquitectura
+web/                interfaz web (Astro SSR + BFF), ver web/README.md
 ```
 
 Reglas de arquitectura: un módulo no lee tablas ajenas, los handlers no contienen lógica de negocio y todo `workspace_id` sale del extractor `WorkspaceCtx`. El detalle está en [docs/adr](docs/adr/README.md).
