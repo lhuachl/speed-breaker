@@ -93,7 +93,11 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
 	const response = await next();
 	response.headers.set("x-content-type-options", "nosniff");
 	response.headers.set("referrer-policy", "same-origin");
-	response.headers.set("x-frame-options", "DENY");
+	// SAMEORIGIN y no DENY: en desarrollo el ClientRouter de Astro precarga las
+	// páginas con islas client:only en un iframe del mismo origen. Ningún otro
+	// origen puede enmarcar la app (clickjacking).
+	response.headers.set("x-frame-options", "SAMEORIGIN");
+	response.headers.set("content-security-policy", "frame-ancestors 'self'");
 	if (!pathname.startsWith("/_astro/")) {
 		response.headers.set("cache-control", "no-store");
 	}

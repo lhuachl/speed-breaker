@@ -4,6 +4,7 @@ import { FieldMessage, FormError } from "@/components/states/FormError";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useMounted } from "@/hooks/use-mounted";
 import { type DescribedError, describeError } from "@/lib/errors";
 import { routes, safeNext } from "@/lib/routes";
 import { postSession } from "./api";
@@ -15,6 +16,8 @@ interface LoginFormProps {
 /** Entrar con email y contraseña. El BFF guarda la sesión en cookies httpOnly. */
 export function LoginForm({ next }: LoginFormProps) {
 	const id = useId();
+	// El envío se habilita al hidratar: antes, el formulario no tiene quien lo envíe por JSON.
+	const mounted = useMounted();
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<DescribedError | null>(null);
 	const forInvitation = next?.startsWith("/invitacion") ?? false;
@@ -59,7 +62,12 @@ export function LoginForm({ next }: LoginFormProps) {
 						: "Vuelve a tu día: tareas, temporizador y horas."}
 				</p>
 			</div>
-			<form onSubmit={submit} noValidate className="flex flex-col gap-5">
+			<form
+				method="post"
+				onSubmit={submit}
+				noValidate
+				className="flex flex-col gap-5"
+			>
 				<div className="flex flex-col gap-2">
 					<Label htmlFor={`${id}-email`}>Email</Label>
 					<Input
@@ -92,7 +100,7 @@ export function LoginForm({ next }: LoginFormProps) {
 				<FormError
 					error={error && Object.keys(error.fields).length === 0 ? error : null}
 				/>
-				<Button type="submit" size="lg" disabled={pending}>
+				<Button type="submit" size="lg" disabled={!mounted || pending}>
 					{pending ? "Entrando…" : "Entrar"}
 				</Button>
 			</form>

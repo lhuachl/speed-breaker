@@ -5,6 +5,7 @@ import { FieldMessage, FormError } from "@/components/states/FormError";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useMounted } from "@/hooks/use-mounted";
 import { type DescribedError, describeError } from "@/lib/errors";
 import { routes, safeNext } from "@/lib/routes";
 import { browserTimeZone } from "@/lib/time";
@@ -20,6 +21,8 @@ interface RegisterFormProps {
  */
 export function RegisterForm({ next }: RegisterFormProps) {
 	const id = useId();
+	// El envío se habilita al hidratar: antes, el formulario no tiene quien lo envíe por JSON.
+	const mounted = useMounted();
 	const [timezone, setTimezone] = useState("");
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<DescribedError | null>(null);
@@ -71,7 +74,12 @@ export function RegisterForm({ next }: RegisterFormProps) {
 					eliges tú.
 				</p>
 			</div>
-			<form onSubmit={submit} noValidate className="flex flex-col gap-5">
+			<form
+				method="post"
+				onSubmit={submit}
+				noValidate
+				className="flex flex-col gap-5"
+			>
 				<div className="flex flex-col gap-2">
 					<Label htmlFor={`${id}-name`}>Nombre</Label>
 					<Input
@@ -138,7 +146,7 @@ export function RegisterForm({ next }: RegisterFormProps) {
 				<FormError
 					error={error && Object.keys(error.fields).length === 0 ? error : null}
 				/>
-				<Button type="submit" size="lg" disabled={pending}>
+				<Button type="submit" size="lg" disabled={!mounted || pending}>
 					{pending ? "Creando la cuenta…" : "Crear cuenta"}
 				</Button>
 			</form>

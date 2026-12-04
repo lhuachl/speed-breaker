@@ -283,7 +283,8 @@
 	position: relative;
 }
 .clock-pulse::after {
-	content: attr(data-time);
+	/* Texto alternativo vacío: el lector de pantalla no lee el cronómetro dos veces. */
+	content: attr(data-time) / "";
 	position: absolute;
 	inset: 0;
 	color: var(--ink-fucsia);
