@@ -257,7 +257,7 @@ path = "tests/time_tracking*.rs"
 category = "funcional"
 
 [[defaults]]
-path = "tests/timezone*.rs"
+path = "tests/*timezone*.rs"
 category = "funcional"
 
 [[defaults]]
