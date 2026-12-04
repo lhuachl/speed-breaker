@@ -32,10 +32,12 @@ use crate::modules::finance::repository::{
     self as repo, AccountRow, BudgetRow, CategoryRow, CurrencyRow, EntryRow, RateRow,
     TransactionFilter, TransactionRow, is_unique_violation,
 };
+use crate::modules::identity::application as identity;
 use crate::shared::errors::AppError;
 use crate::shared::ids::new_id;
 use crate::shared::money::CurrencyCode;
 use crate::shared::pagination::{Cursor, Page, PageRequest, split_page};
+use crate::shared::time::DateOrInstant;
 
 const NAME_MAX: usize = 120;
 const CATEGORY_NAME_MAX: usize = 80;
@@ -191,10 +193,13 @@ pub struct BudgetView {
 pub struct BudgetStatusView {
     /// Presupuesto.
     pub budget: BudgetView,
-    /// Inicio del periodo (incluido).
+    /// Inicio del periodo (incluido): medianoche local del primer día.
     pub period_start: DateTime<Utc>,
-    /// Fin del periodo (excluido).
+    /// Fin del periodo (excluido): medianoche local del día siguiente al último.
     pub period_end: DateTime<Utc>,
+    /// Zona horaria IANA del workspace con la que se cortó el periodo.
+    #[schema(example = "America/La_Paz")]
+    pub timezone: String,
     /// Gasto neto de la categoría en la divisa del presupuesto.
     pub spent: String,
     /// Presupuesto menos gasto; negativo si se excedió.
@@ -219,10 +224,13 @@ pub struct CashflowLine {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 /// Flujo de caja por divisa. Transferencias, cambios y saldos iniciales no cuentan.
 pub struct CashflowView {
-    /// Inicio del rango (incluido), si se pidió.
+    /// Inicio del rango (incluido), si se pidió, ya resuelto a un instante.
     pub from: Option<DateTime<Utc>>,
-    /// Fin del rango (excluido), si se pidió.
+    /// Fin del rango (excluido), si se pidió, ya resuelto a un instante.
     pub to: Option<DateTime<Utc>>,
+    /// Zona horaria IANA del workspace con la que se interpretan los días.
+    #[schema(example = "America/La_Paz")]
+    pub timezone: String,
     /// Una línea por divisa con movimientos.
     pub currencies: Vec<CashflowLine>,
 }
@@ -1730,7 +1738,8 @@ pub async fn delete_budget(db: &PgPool, workspace_id: Uuid, id: Uuid) -> Result<
     Ok(())
 }
 
-/// Gasto real frente al presupuesto en el periodo que contiene `at` (por defecto, ahora).
+/// Gasto real frente al presupuesto en el periodo que contiene `at` (por defecto,
+/// ahora). El periodo se corta en días locales de la zona del workspace.
 pub async fn budget_status(
     db: &PgPool,
     workspace_id: Uuid,
@@ -1742,7 +1751,8 @@ pub async fn budget_status(
         .await?
         .ok_or(AppError::NotFound)?;
     let period = parse_db(&row.period, BudgetPeriod::parse)?;
-    let (start, end) = period.window(at.unwrap_or_else(Utc::now));
+    let tz = identity::workspace_timezone(db, workspace_id).await?;
+    let (start, end) = period.window(at.unwrap_or_else(Utc::now), tz);
     let spent =
         repo::spent_in_category(db, workspace_id, row.category_id, &row.currency, start, end)
             .await?;
@@ -1753,6 +1763,7 @@ pub async fn budget_status(
         exceeded: spent > row.amount,
         period_start: start,
         period_end: end,
+        timezone: tz.name().to_owned(),
         budget: budget_view(row, &currencies)?,
     })
 }
@@ -1761,12 +1772,19 @@ pub async fn budget_status(
 
 /// Ingresos y gastos por divisa en `[from, to)`. Las transferencias, los cambios
 /// de divisa y los saldos iniciales no son ingreso ni gasto y no aparecen.
+///
+/// Cada límite es un instante exacto o un día local en la zona del workspace:
+/// `from = 2026-01-01` empieza en la medianoche local de ese día y
+/// `to = 2026-01-31` incluye el día entero.
 pub async fn cashflow(
     db: &PgPool,
     workspace_id: Uuid,
-    from: Option<DateTime<Utc>>,
-    to: Option<DateTime<Utc>>,
+    from: Option<DateOrInstant>,
+    to: Option<DateOrInstant>,
 ) -> Result<CashflowView, AppError> {
+    let tz = identity::workspace_timezone(db, workspace_id).await?;
+    let from = from.map(|bound| bound.start(tz));
+    let to = to.map(|bound| bound.end(tz));
     if let (Some(from), Some(to)) = (from, to)
         && from >= to
     {
@@ -1786,6 +1804,7 @@ pub async fn cashflow(
     Ok(CashflowView {
         from,
         to,
+        timezone: tz.name().to_owned(),
         currencies: lines,
     })
 }

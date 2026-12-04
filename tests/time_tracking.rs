@@ -783,11 +783,30 @@ async fn the_summary_splits_hours_by_project_and_day(db: PgPool) {
     let hours = time::hours_by_project(
         &db,
         ws.parse().unwrap(),
+        None,
         NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
         NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
     )
     .await
     .unwrap();
+    // Con proyecto, solo lee las entradas de ese proyecto.
+    let only_project = time::hours_by_project(
+        &db,
+        ws.parse().unwrap(),
+        Some(project.parse().unwrap()),
+        NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+        NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        only_project,
+        vec![time::ProjectHours {
+            project_id: Some(project.parse().unwrap()),
+            seconds: 7200,
+            billable_seconds: 7200
+        }]
+    );
     assert_eq!(
         hours,
         vec![

@@ -522,13 +522,22 @@ async fn the_default_hours_window_ends_today(db: PgPool) {
     )
     .await;
 
+    // «Hoy» lo decide el servidor al atender la petición. Si la prueba cruza la
+    // medianoche, vale cualquiera de los dos días; el cálculo exacto con un reloj
+    // fijo está en `tests/workspace_timezone.rs`.
+    let before = Utc::now().date_naive();
     let result = economics_ok(&fin, &web, "").await;
-    let today = Utc::now().date_naive();
-    assert_eq!(result["hours_to"], today.to_string());
+    let after = Utc::now().date_naive();
+    let hours_to = result["hours_to"].as_str().unwrap();
+    let today = [before, after]
+        .into_iter()
+        .find(|day| day.to_string() == hours_to)
+        .unwrap_or_else(|| panic!("hours_to {hours_to} is not today: {result}"));
     assert_eq!(
         result["hours_from"],
         (today - Duration::days(365)).to_string()
     );
+    assert_eq!(result["timezone"], "UTC");
     assert_eq!(result["hours"]["total_seconds"], 3600);
     assert_eq!(result["labor_value"]["total"], "30.00");
 

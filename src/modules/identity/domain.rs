@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::shared::errors::AppError;
+use crate::shared::time::parse_timezone;
 
 /// Roles de workspace, de menor a mayor privilegio. El orden del `enum` define
 /// la jerarquía: un actor solo puede asignar roles iguales o inferiores al suyo.
@@ -132,20 +133,18 @@ pub fn validate_workspace_name(raw: &str) -> Result<String, AppError> {
     }
 }
 
-/// Comprueba que parezca un nombre de zona horaria IANA.
+/// Zona horaria IANA existente (`Europe/Madrid`, `America/La_Paz`, `UTC`…),
+/// validada contra la base de datos de zonas de `chrono-tz`. Devuelve el nombre
+/// canónico.
 pub fn validate_timezone(raw: &str) -> Result<String, AppError> {
-    let valid = (1..=64).contains(&raw.len())
-        && raw
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'));
-    if valid {
-        Ok(raw.to_owned())
-    } else {
-        Err(AppError::invalid_field(
-            "timezone",
-            "must be an IANA time zone name such as Europe/Madrid",
-        ))
-    }
+    parse_timezone(raw.trim())
+        .map(|tz| tz.name().to_owned())
+        .ok_or_else(|| {
+            AppError::invalid_field(
+                "timezone",
+                "must be an IANA time zone name such as Europe/Madrid",
+            )
+        })
 }
 
 /// Resultado de cruzar una identidad de Google con los usuarios existentes.
@@ -245,9 +244,14 @@ mod tests {
     }
 
     #[test]
-    fn timezone_shape_is_checked() {
-        assert!(validate_timezone("Europe/Madrid").is_ok());
+    fn timezones_must_exist_in_the_iana_database() {
+        assert_eq!(validate_timezone("Europe/Madrid").unwrap(), "Europe/Madrid");
+        assert_eq!(
+            validate_timezone(" America/La_Paz ").unwrap(),
+            "America/La_Paz"
+        );
         assert!(validate_timezone("Europe Madrid; drop").is_err());
+        assert!(validate_timezone("Mars/Olympus_Mons").is_err());
     }
 
     #[test]

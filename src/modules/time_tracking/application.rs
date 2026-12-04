@@ -6,6 +6,8 @@
 //! - Proyecto y tarea se validan a través de la fachada de Projects: deben
 //!   existir en el mismo workspace y la tarea debe ser del proyecto.
 //! - Cada miembro ve y gestiona solo sus entradas; admin y owner, las de todos.
+//! - Los días de los filtros y del resumen son días locales en la zona horaria
+//!   del workspace (ADR 0012).
 //!
 //! Fachada para otros módulos (Fase 4b): [`hours_by_project`].
 
@@ -24,11 +26,12 @@ use crate::modules::time_tracking::domain::{
     totals_by_project, validate_interval, validate_note,
 };
 use crate::modules::time_tracking::repository::{
-    self as repo, EntryData, EntryFilterRow, EntryRow, NewTimer,
+    self as repo, DayBoundsRow, EntryData, EntryFilterRow, EntryRow, NewTimer,
 };
 use crate::shared::errors::AppError;
 use crate::shared::ids::new_id;
 use crate::shared::pagination::{Cursor, Page, PageRequest, split_page};
+use crate::shared::time::Tz;
 
 /// Distingue en un PATCH un campo ausente (`None`) de uno enviado como `null`
 /// (`Some(None)`), que lo borra.
@@ -110,10 +113,10 @@ pub struct ProjectTotalView {
     pub hours: Decimal,
 }
 
-/// Total de un proyecto en un día (UTC).
+/// Total de un proyecto en un día local del workspace.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct DayTotalView {
-    /// Día (ISO 8601, UTC).
+    /// Día (ISO 8601) en la zona horaria del workspace.
     pub date: NaiveDate,
     /// Proyecto; `null` para el tiempo sin proyecto.
     pub project_id: Option<Uuid>,
@@ -127,13 +130,16 @@ pub struct DayTotalView {
 }
 
 /// Horas por proyecto y día en un rango. Solo cuenta entradas cerradas; una
-/// entrada que cruza la medianoche (UTC) se reparte entre los días.
+/// entrada que cruza la medianoche local se reparte entre los días.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct TimeSummary {
     /// Primer día incluido.
     pub from: NaiveDate,
     /// Último día incluido.
     pub to: NaiveDate,
+    /// Zona horaria IANA del workspace con la que se cortaron los días.
+    #[schema(example = "America/La_Paz")]
+    pub timezone: String,
     /// Segundos totales.
     pub total_seconds: i64,
     /// Segundos facturables totales.
@@ -226,7 +232,8 @@ pub struct UpdateEntry {
     pub billable: Option<bool>,
 }
 
-/// Filtros del listado de entradas. Las fechas son días UTC sobre `started_at`.
+/// Filtros del listado de entradas. Las fechas son días locales del workspace
+/// sobre `started_at`.
 #[derive(Debug, Clone, Default)]
 pub struct EntryFilter {
     /// Solo las de este usuario (otro que no sea uno mismo exige admin).
@@ -269,9 +276,9 @@ impl EntrySort {
 /// Parámetros de un resumen.
 #[derive(Debug, Clone)]
 pub struct SummaryRequest {
-    /// Primer día (UTC).
+    /// Primer día (local del workspace).
     pub from: NaiveDate,
-    /// Último día (UTC); como mucho 366 días después de `from`.
+    /// Último día (local del workspace); como mucho 366 días después de `from`.
     pub to: NaiveDate,
     /// Solo el tiempo de este usuario (otro que no sea uno mismo exige admin).
     pub user_id: Option<Uuid>,
@@ -421,7 +428,12 @@ pub async fn list_entries(
     page: &PageRequest,
 ) -> Result<Page<TimeEntryView>, AppError> {
     let user_id = access.visibility()?.user_filter(filter.user_id)?;
-    let (started_from, started_before) = started_bounds(filter.from, filter.to)?;
+    let tz = if filter.from.is_some() || filter.to.is_some() {
+        identity::workspace_timezone(db, workspace_id).await?
+    } else {
+        Tz::UTC
+    };
+    let (started_from, started_before) = started_bounds(filter.from, filter.to, tz)?;
     let filter_row = EntryFilterRow {
         user_id,
         project_id: filter.project_id,
@@ -583,11 +595,18 @@ async fn slices(
     db: &PgPool,
     workspace_id: Uuid,
     range: DateRange,
+    tz: Tz,
     user_id: Option<Uuid>,
     project_id: Option<Uuid>,
 ) -> Result<Vec<DaySlice>, AppError> {
+    let mut days = DayBoundsRow::default();
+    for day in range.local_days(tz) {
+        days.dates.push(day.date);
+        days.starts.push(day.start);
+        days.ends.push(day.end);
+    }
     Ok(
-        repo::day_slices(db, workspace_id, range.from, range.to, user_id, project_id)
+        repo::day_slices(db, workspace_id, &days, user_id, project_id)
             .await?
             .into_iter()
             .map(|row| DaySlice {
@@ -600,8 +619,8 @@ async fn slices(
     )
 }
 
-/// Horas por proyecto y día en un rango de como mucho 366 días, con la misma
-/// visibilidad que el listado de entradas.
+/// Horas por proyecto y día local del workspace en un rango de como mucho 366
+/// días, con la misma visibilidad que el listado de entradas.
 pub async fn summary(
     db: &PgPool,
     workspace_id: Uuid,
@@ -610,7 +629,8 @@ pub async fn summary(
 ) -> Result<TimeSummary, AppError> {
     let user_id = access.visibility()?.user_filter(request.user_id)?;
     let range = DateRange::new(request.from, request.to, Some(SUMMARY_MAX_DAYS))?;
-    let slices = slices(db, workspace_id, range, user_id, request.project_id).await?;
+    let tz = identity::workspace_timezone(db, workspace_id).await?;
+    let slices = slices(db, workspace_id, range, tz, user_id, request.project_id).await?;
 
     let projects = totals_by_project(&slices)
         .into_iter()
@@ -636,6 +656,7 @@ pub async fn summary(
     Ok(TimeSummary {
         from: range.from,
         to: range.to,
+        timezone: tz.name().to_owned(),
         total_seconds,
         billable_seconds,
         total_hours: hours(total_seconds),
@@ -658,17 +679,20 @@ pub struct ProjectHours {
 }
 
 /// Fachada: horas por proyecto de todos los miembros del workspace en
-/// `[from, to]` (días UTC, como mucho 366). Solo cuenta entradas cerradas.
+/// `[from, to]` (días locales en la zona del workspace, como mucho 366). Solo
+/// cuenta entradas cerradas. Con `project_id`, lee solo las de ese proyecto.
 /// Pensada para valorar el tiempo con la tarifa de cada proyecto (Fase 4b,
 /// ADR 0005); no aplica la visibilidad por usuario, que es cosa de la API.
 pub async fn hours_by_project(
     db: &PgPool,
     workspace_id: Uuid,
+    project_id: Option<Uuid>,
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<ProjectHours>, AppError> {
     let range = DateRange::new(from, to, Some(SUMMARY_MAX_DAYS))?;
-    let slices = slices(db, workspace_id, range, None, None).await?;
+    let tz = identity::workspace_timezone(db, workspace_id).await?;
+    let slices = slices(db, workspace_id, range, tz, None, project_id).await?;
     Ok(totals_by_project(&slices)
         .into_iter()
         .map(|total| ProjectHours {

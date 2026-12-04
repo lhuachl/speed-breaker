@@ -1,13 +1,16 @@
 //! Reglas puras del registro de tiempo: intervalos válidos, visibilidad de las
 //! entradas, rangos de fechas y agregación del resumen. Sin acceso a base de datos.
+//!
+//! Los días son días locales en la zona horaria del workspace (ADR 0012).
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use crate::shared::errors::AppError;
+use crate::shared::time::{Tz, local_day_end, local_day_start};
 
 /// Longitud máxima de la nota de una entrada.
 pub const NOTE_MAX: usize = 2000;
@@ -98,7 +101,7 @@ impl Visibility {
     }
 }
 
-/// Rango de días cerrado `[from, to]`, en UTC.
+/// Rango de días locales cerrado `[from, to]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DateRange {
     /// Primer día incluido.
@@ -125,46 +128,64 @@ impl DateRange {
         Ok(Self { from, to })
     }
 
-    /// Inicio del rango: `from` a las 00:00 UTC.
-    pub fn start(&self) -> DateTime<Utc> {
-        self.from.and_hms_opt(0, 0, 0).expect("midnight").and_utc()
+    /// Inicio del rango: el primer instante de `from` en `tz`.
+    pub fn start(&self, tz: Tz) -> DateTime<Utc> {
+        local_day_start(self.from, tz)
     }
 
-    /// Fin exclusivo del rango: el día siguiente a `to` a las 00:00 UTC.
-    pub fn end_exclusive(&self) -> DateTime<Utc> {
-        self.to
-            .checked_add_days(Days::new(1))
-            .unwrap_or(NaiveDate::MAX)
-            .and_hms_opt(0, 0, 0)
-            .expect("midnight")
-            .and_utc()
+    /// Fin exclusivo del rango: el primer instante del día siguiente a `to` en `tz`.
+    pub fn end_exclusive(&self, tz: Tz) -> DateTime<Utc> {
+        local_day_end(self.to, tz)
     }
+
+    /// Cada día del rango con sus límites `[inicio, fin)` en UTC. Un día con
+    /// cambio de hora dura 23 o 25 horas.
+    pub fn local_days(&self, tz: Tz) -> Vec<LocalDay> {
+        self.from
+            .iter_days()
+            .take_while(|day| *day <= self.to)
+            .map(|date| LocalDay {
+                date,
+                start: local_day_start(date, tz),
+                end: local_day_end(date, tz),
+            })
+            .collect()
+    }
+}
+
+/// Un día local y el intervalo `[start, end)` que ocupa en UTC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalDay {
+    /// Día local.
+    pub date: NaiveDate,
+    /// Primer instante del día.
+    pub start: DateTime<Utc>,
+    /// Primer instante del día siguiente.
+    pub end: DateTime<Utc>,
 }
 
 /// Límites `(desde, antes de)` de un listado por `started_at`; cada uno es opcional.
 pub type StartedBounds = (Option<DateTime<Utc>>, Option<DateTime<Utc>>);
 
-/// Límites opcionales de un listado por `started_at`: `[from 00:00, to + 1 día)` en UTC.
+/// Límites opcionales de un listado por `started_at`: desde el inicio del día
+/// local `from` hasta el inicio del día siguiente a `to`, en la zona `tz`.
 pub fn started_bounds(
     from: Option<NaiveDate>,
     to: Option<NaiveDate>,
+    tz: Tz,
 ) -> Result<StartedBounds, AppError> {
     if let (Some(from), Some(to)) = (from, to) {
         DateRange::new(from, to, None)?;
     }
-    let start = from.map(|day| DateRange::new(day, day, None).expect("one day").start());
-    let end = to.map(|day| {
-        DateRange::new(day, day, None)
-            .expect("one day")
-            .end_exclusive()
-    });
+    let start = from.map(|day| local_day_start(day, tz));
+    let end = to.map(|day| local_day_end(day, tz));
     Ok((start, end))
 }
 
 /// Segundos de un proyecto (o sin proyecto) en un día, ya recortados al día.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DaySlice {
-    /// Día en UTC.
+    /// Día local del workspace.
     pub date: NaiveDate,
     /// Proyecto; `None` para el tiempo sin proyecto.
     pub project_id: Option<Uuid>,
@@ -279,12 +300,16 @@ mod tests {
     fn date_ranges_are_ordered_and_bounded() {
         let range = DateRange::new(day(1), day(3), Some(7)).unwrap();
         assert_eq!(
-            range.start(),
+            range.start(Tz::UTC),
             Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap()
         );
         assert_eq!(
-            range.end_exclusive(),
+            range.end_exclusive(Tz::UTC),
             Utc.with_ymd_and_hms(2026, 12, 4, 0, 0, 0).unwrap()
+        );
+        assert_eq!(
+            range.start(Tz::America__La_Paz),
+            Utc.with_ymd_and_hms(2026, 12, 1, 4, 0, 0).unwrap()
         );
         assert!(DateRange::new(day(3), day(1), None).is_err());
         assert!(DateRange::new(day(1), day(8), Some(7)).is_err());
@@ -293,7 +318,7 @@ mod tests {
 
     #[test]
     fn started_bounds_cover_whole_days() {
-        let (start, end) = started_bounds(Some(day(2)), Some(day(2))).unwrap();
+        let (start, end) = started_bounds(Some(day(2)), Some(day(2)), Tz::UTC).unwrap();
         assert_eq!(
             start,
             Some(Utc.with_ymd_and_hms(2026, 12, 2, 0, 0, 0).unwrap())
@@ -302,8 +327,51 @@ mod tests {
             end,
             Some(Utc.with_ymd_and_hms(2026, 12, 3, 0, 0, 0).unwrap())
         );
-        assert_eq!(started_bounds(None, None).unwrap(), (None, None));
-        assert!(started_bounds(Some(day(3)), Some(day(2))).is_err());
+        assert_eq!(started_bounds(None, None, Tz::UTC).unwrap(), (None, None));
+        assert!(started_bounds(Some(day(3)), Some(day(2)), Tz::UTC).is_err());
+    }
+
+    #[test]
+    fn started_bounds_follow_the_workspace_time_zone() {
+        let (start, end) = started_bounds(Some(day(2)), Some(day(2)), Tz::America__La_Paz).unwrap();
+        assert_eq!(
+            start,
+            Some(Utc.with_ymd_and_hms(2026, 12, 2, 4, 0, 0).unwrap())
+        );
+        assert_eq!(
+            end,
+            Some(Utc.with_ymd_and_hms(2026, 12, 3, 4, 0, 0).unwrap())
+        );
+    }
+
+    #[test]
+    fn local_days_are_contiguous_across_daylight_saving_changes() {
+        // Madrid pasa a horario de verano el 29 de marzo de 2026.
+        let range = DateRange::new(
+            NaiveDate::from_ymd_opt(2026, 3, 28).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 3, 30).unwrap(),
+            None,
+        )
+        .unwrap();
+        let days = range.local_days(Tz::Europe__Madrid);
+        assert_eq!(days.len(), 3);
+        assert_eq!(
+            days[0].start,
+            Utc.with_ymd_and_hms(2026, 3, 27, 23, 0, 0).unwrap()
+        );
+        assert_eq!(
+            days[1].start,
+            Utc.with_ymd_and_hms(2026, 3, 28, 23, 0, 0).unwrap()
+        );
+        assert_eq!(days[1].end - days[1].start, chrono::Duration::hours(23));
+        assert_eq!(
+            days[2].start,
+            Utc.with_ymd_and_hms(2026, 3, 29, 22, 0, 0).unwrap()
+        );
+        for pair in days.windows(2) {
+            assert_eq!(pair[0].end, pair[1].start);
+        }
+        assert_eq!(days[2].end, range.end_exclusive(Tz::Europe__Madrid));
     }
 
     #[test]

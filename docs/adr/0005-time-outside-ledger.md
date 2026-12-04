@@ -27,7 +27,7 @@ Módulos `projects` (proyectos, tareas y subtareas) y `time_tracking` (temporiza
 
 **Horas y tarifa.**
 - La duración se deriva de `started_at` y `stopped_at`; no se guarda. El CHECK exige `stopped_at > started_at`.
-- El resumen (`GET /time/summary`) y la fachada `time_tracking::application::hours_by_project` cuentan solo entradas cerradas, por día UTC. Una entrada que cruza la medianoche se reparte entre los dos días. El rango máximo es de 366 días.
+- El resumen (`GET /time/summary`) y la fachada `time_tracking::application::hours_by_project` cuentan solo entradas cerradas, por día UTC (desde el ADR 0012, por día local de la zona del workspace). Una entrada que cruza la medianoche se reparte entre los dos días. El rango máximo es de 366 días.
 - La fachada devuelve segundos exactos; la valoración (horas × tarifa, Fase 4b) debe partir de ellos y no de las horas redondeadas que muestra la API.
 - La tarifa vive en el proyecto (`hourly_rate_amount NUMERIC(38,18)` + `hourly_rate_currency`). El código de divisa se valida con `CurrencyCode`, sin FK a `currencies`, porque ese catálogo es de Finance. `projects::application::{find_project_ref, find_project_refs, project_hourly_rate}` la exponen como `Money`.
 

@@ -28,6 +28,7 @@ use crate::modules::finance::application::{
 use crate::modules::identity::application::Role;
 use crate::shared::errors::AppError;
 use crate::shared::pagination::{Page, PageQuery, PageRequest};
+use crate::shared::time::DateOrInstant;
 
 const BASE: &str = "/api/v1/workspaces/{workspace_id}/finance";
 
@@ -123,7 +124,8 @@ pub struct BudgetListQuery {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct BudgetStatusQuery {
-    /// Instante dentro del periodo a evaluar (por defecto, ahora).
+    /// Instante dentro del periodo a evaluar (por defecto, ahora). El periodo
+    /// se corta en días locales de la zona horaria del workspace.
     pub at: Option<DateTime<Utc>>,
 }
 
@@ -131,10 +133,14 @@ pub struct BudgetStatusQuery {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct CashflowQuery {
-    /// Inicio del rango, incluido (RFC 3339).
-    pub from: Option<DateTime<Utc>>,
-    /// Fin del rango, excluido (RFC 3339).
-    pub to: Option<DateTime<Utc>>,
+    /// Inicio del rango, incluido: un instante RFC 3339 o un día `YYYY-MM-DD`
+    /// (desde su medianoche en la zona horaria del workspace).
+    #[param(value_type = Option<String>, example = "2026-01-01")]
+    pub from: Option<DateOrInstant>,
+    /// Fin del rango: un instante RFC 3339 (excluido) o un día `YYYY-MM-DD`
+    /// (incluido entero, en la zona horaria del workspace).
+    #[param(value_type = Option<String>, example = "2026-01-31")]
+    pub to: Option<DateOrInstant>,
 }
 
 /// Parámetros de `GET /net-worth`.
@@ -807,7 +813,9 @@ pub async fn budget_status(
 
 // ----------------------------------------------------------------- informes
 
-/// Ingresos y gastos por divisa en un rango. Sin transferencias ni cambios.
+/// Ingresos y gastos por divisa en un rango. Sin transferencias ni cambios. Los
+/// límites dados como días se interpretan en la zona horaria del workspace,
+/// que se devuelve en `timezone`.
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{workspace_id}/finance/cashflow", tag = "finance",
     security(("bearer" = [])),

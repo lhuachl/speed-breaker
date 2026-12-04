@@ -13,3 +13,4 @@
 | [0009](0009-idempotency-keys.md) | Idempotency-Key en operaciones que no deben repetirse | aceptado |
 | [0010](0010-pages-blocks-and-links.md) | Páginas, bloques, enlaces y búsqueda | aceptado |
 | [0011](0011-finance-productivity-integration.md) | Integración Finance ↔ Productividad | aceptado |
+| [0012](0012-workspace-timezone.md) | Zona horaria del workspace para los informes por días | aceptado |

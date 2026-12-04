@@ -22,6 +22,7 @@ pub struct WorkspaceRow {
     pub id: Uuid,
     pub name: String,
     pub kind: String,
+    pub timezone: String,
     pub created_at: DateTime<Utc>,
 }
 
@@ -30,6 +31,7 @@ pub struct WorkspaceWithRoleRow {
     pub id: Uuid,
     pub name: String,
     pub kind: String,
+    pub timezone: String,
     pub role: String,
     pub created_at: DateTime<Utc>,
 }
@@ -132,14 +134,17 @@ pub async fn insert_user(
     email: &str,
     display_name: &str,
     password_hash: Option<&str>,
+    timezone: Option<&str>,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "INSERT INTO users (id, email, display_name, password_hash) VALUES ($1, $2, $3, $4)",
+        "INSERT INTO users (id, email, display_name, password_hash, timezone)
+         VALUES ($1, $2, $3, $4, COALESCE($5, 'UTC'))",
     )
     .bind(id)
     .bind(email)
     .bind(display_name)
     .bind(password_hash)
+    .bind(timezone)
     .execute(exec)
     .await
     .map(|_| ())
@@ -206,6 +211,7 @@ pub async fn insert_identity(
 
 // ------------------------------------------------------------ workspaces
 
+/// Crea un workspace con la zona horaria de quien lo crea (ADR 0012).
 pub async fn insert_workspace(
     exec: impl PgExecutor<'_>,
     id: Uuid,
@@ -213,14 +219,17 @@ pub async fn insert_workspace(
     kind: &str,
     created_by: Uuid,
 ) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO workspaces (id, name, kind, created_by) VALUES ($1, $2, $3, $4)")
-        .bind(id)
-        .bind(name)
-        .bind(kind)
-        .bind(created_by)
-        .execute(exec)
-        .await
-        .map(|_| ())
+    sqlx::query(
+        "INSERT INTO workspaces (id, name, kind, created_by, timezone)
+         SELECT $1, $2, $3, $4, u.timezone FROM users u WHERE u.id = $4",
+    )
+    .bind(id)
+    .bind(name)
+    .bind(kind)
+    .bind(created_by)
+    .execute(exec)
+    .await
+    .map(|_| ())
 }
 
 pub async fn insert_member(
@@ -243,7 +252,7 @@ pub async fn find_workspace(
     id: Uuid,
 ) -> sqlx::Result<Option<WorkspaceRow>> {
     sqlx::query_as::<_, WorkspaceRow>(
-        "SELECT id, name, kind, created_at FROM workspaces WHERE id = $1",
+        "SELECT id, name, kind, timezone, created_at FROM workspaces WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(exec)
@@ -257,7 +266,7 @@ pub async fn list_user_workspaces(
     page: &PageRequest,
 ) -> sqlx::Result<Vec<WorkspaceWithRoleRow>> {
     sqlx::query_as::<_, WorkspaceWithRoleRow>(
-        "SELECT w.id, w.name, w.kind, m.role, w.created_at
+        "SELECT w.id, w.name, w.kind, w.timezone, m.role, w.created_at
          FROM workspace_members m
          JOIN workspaces w ON w.id = m.workspace_id
          WHERE m.user_id = $1
@@ -288,19 +297,52 @@ pub async fn membership_role(
     .await
 }
 
-pub async fn update_workspace_name(
+/// Cambia el nombre y/o la zona horaria; `None` deja el valor como está.
+pub async fn update_workspace(
     exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
-    name: &str,
+    name: Option<&str>,
+    timezone: Option<&str>,
 ) -> sqlx::Result<Option<WorkspaceRow>> {
     sqlx::query_as::<_, WorkspaceRow>(
-        "UPDATE workspaces SET name = $2, updated_at = now() WHERE id = $1
-         RETURNING id, name, kind, created_at",
+        "UPDATE workspaces
+         SET name = COALESCE($2, name), timezone = COALESCE($3, timezone), updated_at = now()
+         WHERE id = $1
+         RETURNING id, name, kind, timezone, created_at",
     )
     .bind(workspace_id)
     .bind(name)
+    .bind(timezone)
     .fetch_optional(exec)
     .await
+}
+
+/// Zona horaria de un workspace; `None` si no existe.
+pub async fn workspace_timezone(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar::<_, String>("SELECT timezone FROM workspaces WHERE id = $1")
+        .bind(workspace_id)
+        .fetch_optional(exec)
+        .await
+}
+
+/// El workspace personal sigue la zona horaria de su dueño.
+pub async fn update_personal_workspace_timezone(
+    exec: impl PgExecutor<'_>,
+    user_id: Uuid,
+    timezone: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE workspaces SET timezone = $2, updated_at = now()
+         WHERE created_by = $1 AND kind = 'personal' AND timezone <> $2",
+    )
+    .bind(user_id)
+    .bind(timezone)
+    .execute(exec)
+    .await
+    .map(|_| ())
 }
 
 // --------------------------------------------------------------- miembros

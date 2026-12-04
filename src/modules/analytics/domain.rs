@@ -12,6 +12,7 @@ use chrono::{DateTime, Days, NaiveDate, Utc};
 use rust_decimal::Decimal;
 
 use crate::shared::errors::AppError;
+use crate::shared::time::{Tz, local_date};
 
 /// Días máximos de la ventana de horas: el límite de la fachada
 /// `time_tracking::application::hours_by_project`.
@@ -22,13 +23,14 @@ const SECONDS_PER_HOUR: i64 = 3600;
 
 // ------------------------------------------------------------------ ventana
 
-/// Rango de fechas de un informe de economía.
+/// Rango de fechas de un informe de economía. Los días son días locales en la
+/// zona horaria del workspace (ADR 0012).
 ///
-/// - Las **transacciones** se filtran por `occurred_at`: desde `from` a las
-///   00:00 UTC (incluido) hasta el día siguiente a `to` a las 00:00 UTC
+/// - Las **transacciones** se filtran por `occurred_at`: desde el inicio del día
+///   local `from` (incluido) hasta el inicio del día siguiente a `to`
 ///   (excluido). Un extremo ausente queda abierto; sin ninguno, todo el
 ///   histórico.
-/// - Las **horas** se cuentan por día UTC en `[hours_from, hours_to]`, como
+/// - Las **horas** se cuentan por día local en `[hours_from, hours_to]`, como
 ///   mucho [`HOURS_WINDOW_DAYS`] días. Sin `to`, termina hoy (o en `from`, si
 ///   `from` es futuro); sin `from`, empieza 365 días antes del final.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,16 +43,20 @@ pub struct EconomicsWindow {
     pub hours_from: NaiveDate,
     /// Último día de las horas.
     pub hours_to: NaiveDate,
+    /// Zona horaria en la que se cortan los días.
+    pub timezone: Tz,
 }
 
 impl EconomicsWindow {
     /// Calcula la ventana a partir de los parámetros de la petición y del día
-    /// actual (UTC). `to` anterior a `from`, o una ventana de horas de más de
-    /// [`HOURS_WINDOW_DAYS`] días, es un error de validación (422).
+    /// actual en `timezone` (`today`, que decide quien llama: así la regla no
+    /// depende del reloj). `to` anterior a `from`, o una ventana de horas de
+    /// más de [`HOURS_WINDOW_DAYS`] días, es un error de validación (422).
     pub fn resolve(
         from: Option<NaiveDate>,
         to: Option<NaiveDate>,
         today: NaiveDate,
+        timezone: Tz,
     ) -> Result<Self, AppError> {
         if let (Some(from), Some(to)) = (from, to)
             && to < from
@@ -79,12 +85,14 @@ impl EconomicsWindow {
             to,
             hours_from,
             hours_to,
+            timezone,
         })
     }
 
-    /// `true` si una transacción que ocurrió en `at` entra en la ventana.
+    /// `true` si una transacción que ocurrió en `at` entra en la ventana: su día
+    /// local en la zona de la ventana está entre `from` y `to`.
     pub fn includes(&self, at: DateTime<Utc>) -> bool {
-        let day = at.date_naive();
+        let day = local_date(at, self.timezone);
         self.from.is_none_or(|from| day >= from) && self.to.is_none_or(|to| day <= to)
     }
 }
@@ -298,7 +306,7 @@ mod tests {
     }
 
     fn all_time() -> EconomicsWindow {
-        EconomicsWindow::resolve(None, None, day("2026-12-03")).unwrap()
+        EconomicsWindow::resolve(None, None, day("2026-12-03"), Tz::UTC).unwrap()
     }
 
     fn rate(amount: &str, currency: &str) -> Rate {
@@ -412,6 +420,7 @@ mod tests {
             Some(day("2026-03-01")),
             Some(day("2026-03-31")),
             day("2026-12-03"),
+            Tz::UTC,
         )
         .unwrap();
         let transactions = [
@@ -426,9 +435,30 @@ mod tests {
     }
 
     #[test]
+    fn the_window_filters_transactions_by_local_day() {
+        let window = EconomicsWindow::resolve(
+            Some(day("2026-01-01")),
+            Some(day("2026-01-31")),
+            day("2026-12-03"),
+            Tz::America__La_Paz,
+        )
+        .unwrap();
+        // 23:30 del 31 de enero en Bolivia (03:30 UTC del 1 de febrero) es enero.
+        let transactions = [
+            tx(true, "2026-01-01 03:59:59", &[("USD", "1")], &[]),
+            tx(true, "2026-01-01 04:00:00", &[("USD", "10")], &[]),
+            tx(true, "2026-02-01 03:30:00", &[("USD", "100")], &[]),
+            tx(true, "2026-02-01 04:00:00", &[("USD", "1000")], &[]),
+        ];
+        let result = compute(&transactions, &window, HoursFacts::default(), None);
+        assert_eq!(result.counted, 2);
+        assert_eq!(result.lines[0].income, dec("110"));
+    }
+
+    #[test]
     fn default_window_is_all_time_for_transactions_and_the_last_366_days_for_hours() {
         let today = day("2026-12-03");
-        let window = EconomicsWindow::resolve(None, None, today).unwrap();
+        let window = EconomicsWindow::resolve(None, None, today, Tz::UTC).unwrap();
         assert_eq!(window.from, None);
         assert_eq!(window.to, None);
         assert_eq!(window.hours_to, today);
@@ -441,15 +471,18 @@ mod tests {
     #[test]
     fn partial_windows_derive_the_hours_window() {
         let today = day("2026-12-03");
-        let only_to = EconomicsWindow::resolve(None, Some(day("2026-06-30")), today).unwrap();
+        let only_to =
+            EconomicsWindow::resolve(None, Some(day("2026-06-30")), today, Tz::UTC).unwrap();
         assert_eq!(only_to.hours_to, day("2026-06-30"));
         assert_eq!(only_to.hours_from, day("2025-06-30"));
 
-        let only_from = EconomicsWindow::resolve(Some(day("2026-06-01")), None, today).unwrap();
+        let only_from =
+            EconomicsWindow::resolve(Some(day("2026-06-01")), None, today, Tz::UTC).unwrap();
         assert_eq!(only_from.hours_from, day("2026-06-01"));
         assert_eq!(only_from.hours_to, today);
 
-        let future_from = EconomicsWindow::resolve(Some(day("2027-01-01")), None, today).unwrap();
+        let future_from =
+            EconomicsWindow::resolve(Some(day("2027-01-01")), None, today, Tz::UTC).unwrap();
         assert_eq!(future_from.hours_from, day("2027-01-01"));
         assert_eq!(future_from.hours_to, day("2027-01-01"));
     }
@@ -458,20 +491,35 @@ mod tests {
     fn invalid_windows_are_rejected() {
         let today = day("2026-12-03");
         assert!(
-            EconomicsWindow::resolve(Some(day("2026-03-02")), Some(day("2026-03-01")), today)
-                .is_err()
+            EconomicsWindow::resolve(
+                Some(day("2026-03-02")),
+                Some(day("2026-03-01")),
+                today,
+                Tz::UTC
+            )
+            .is_err()
         );
         // 367 días.
         assert!(
-            EconomicsWindow::resolve(Some(day("2025-01-01")), Some(day("2026-01-02")), today)
-                .is_err()
+            EconomicsWindow::resolve(
+                Some(day("2025-01-01")),
+                Some(day("2026-01-02")),
+                today,
+                Tz::UTC
+            )
+            .is_err()
         );
         // Desde hace dos años hasta hoy.
-        assert!(EconomicsWindow::resolve(Some(day("2024-12-01")), None, today).is_err());
+        assert!(EconomicsWindow::resolve(Some(day("2024-12-01")), None, today, Tz::UTC).is_err());
         // Exactamente 366 días.
         assert!(
-            EconomicsWindow::resolve(Some(day("2024-01-01")), Some(day("2024-12-31")), today)
-                .is_ok()
+            EconomicsWindow::resolve(
+                Some(day("2024-01-01")),
+                Some(day("2024-12-31")),
+                today,
+                Tz::UTC
+            )
+            .is_ok()
         );
     }
 

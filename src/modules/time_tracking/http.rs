@@ -51,9 +51,9 @@ pub struct ListEntriesQuery {
     pub project_id: Option<Uuid>,
     /// Solo las de esta tarea.
     pub task_id: Option<Uuid>,
-    /// Empezadas ese día (UTC) o después.
+    /// Empezadas ese día (local del workspace) o después.
     pub from: Option<NaiveDate>,
-    /// Empezadas ese día (UTC) o antes.
+    /// Empezadas ese día (local del workspace) o antes.
     pub to: Option<NaiveDate>,
     /// Solo facturables (`true`) o no facturables (`false`).
     pub billable: Option<bool>,
@@ -69,9 +69,10 @@ pub struct ListEntriesQuery {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct SummaryQuery {
-    /// Primer día (ISO 8601, UTC).
+    /// Primer día (ISO 8601), local en la zona horaria del workspace.
     pub from: NaiveDate,
-    /// Último día (ISO 8601, UTC), como mucho 366 días después de `from`.
+    /// Último día (ISO 8601), local en la zona horaria del workspace; como mucho
+    /// 366 días después de `from`.
     pub to: NaiveDate,
     /// Solo el tiempo de este usuario. Pedir el de otro exige admin.
     pub user_id: Option<Uuid>,
@@ -285,7 +286,8 @@ pub async fn delete_entry(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Horas por proyecto y por día (UTC) en un rango. Solo entradas cerradas.
+/// Horas por proyecto y por día en un rango. Solo entradas cerradas. Los días
+/// son locales en la zona horaria del workspace, que se devuelve en `timezone`.
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{workspace_id}/time/summary", tag = "time",
     security(("bearer" = [])),
