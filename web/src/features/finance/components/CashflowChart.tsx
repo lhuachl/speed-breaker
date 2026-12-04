@@ -90,11 +90,6 @@ export function CashflowChart({
 				>
 					−{formatAmount(topLabel, { scale: 0 })}
 				</span>
-				<div
-					aria-hidden="true"
-					className="pointer-events-none absolute right-0 left-14 border-t border-field"
-					style={{ top: HALF }}
-				/>
 				<ol
 					className="relative ml-14 flex gap-1 sm:gap-2"
 					style={{ height: HALF * 2 }}
@@ -148,6 +143,11 @@ export function CashflowChart({
 						);
 					})}
 				</ol>
+				<div
+					aria-hidden="true"
+					className="pointer-events-none absolute right-0 left-14 border-t border-field"
+					style={{ top: HALF }}
+				/>
 				<ol className="ml-14 mt-2 flex gap-1 sm:gap-2" aria-hidden="true">
 					{months.map((m) => (
 						<li

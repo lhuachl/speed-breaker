@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { accountEffect, type Entry, summarizeMovement } from "./movement";
+import {
+	accountEffect,
+	type Entry,
+	movementTitle,
+	summarizeMovement,
+} from "./movement";
 
 let n = 0;
 function entry(partial: Partial<Entry>): Entry {
@@ -96,5 +101,23 @@ describe("accountEffect", () => {
 		]);
 		expect(accountEffect(tx, "from")[0]?.sign).toBe(-1);
 		expect(accountEffect(tx, "other")).toEqual([]);
+	});
+});
+
+describe("movementTitle", () => {
+	const label = (kind: string) => (kind === "reversal" ? "Reverso" : "Gasto");
+	it("translates the API's reversal description and falls back to the kind", () => {
+		expect(
+			movementTitle(
+				{ kind: "reversal", description: "Reversal: Cena duplicada" },
+				label,
+			),
+		).toBe("Reverso de «Cena duplicada»");
+		expect(movementTitle({ kind: "expense", description: null }, label)).toBe(
+			"Gasto",
+		);
+		expect(
+			movementTitle({ kind: "expense", description: "Hosting" }, label),
+		).toBe("Hosting");
 	});
 });

@@ -38,7 +38,11 @@ import {
 	useUpdateTransaction,
 } from "../hooks";
 import { LEDGER_KIND_LABELS, transactionKindLabel } from "../labels";
-import { summarizeMovement, type Transaction } from "../movement";
+import {
+	movementTitle,
+	summarizeMovement,
+	type Transaction,
+} from "../movement";
 import { parseTags } from "../validation";
 import { describedBy, Field } from "./fields";
 import { MoneyText, useMoney } from "./money";
@@ -151,7 +155,7 @@ function TransactionDetail({
 }) {
 	const { format } = useMoney(ws);
 	const reversed = tx.status === "reversed";
-	const title = tx.description || transactionKindLabel(tx.kind);
+	const title = movementTitle(tx, transactionKindLabel);
 	const summary = summarizeMovement(tx);
 	const canReverse =
 		writable && tx.status === "posted" && tx.kind !== "reversal";

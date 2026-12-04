@@ -79,7 +79,7 @@ export function NetWorthFigures({ ws }: { ws: string }) {
 				<p className="flex flex-wrap items-end gap-x-3">
 					<span
 						className={cn(
-							"display tabular w-fit text-[88px] leading-[0.8] sm:text-[128px] xl:text-[160px]",
+							"display tabular w-fit text-[72px] leading-[0.8] sm:text-[120px] xl:text-[136px]",
 							signOf(first.amount) < 0 ? "text-ink-fucsia" : "ink-bands",
 						)}
 					>

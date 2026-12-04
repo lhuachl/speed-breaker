@@ -249,7 +249,10 @@ export function MovementForm({
 
 	return (
 		<Tabs value={tab} onValueChange={changeTab}>
-			<TabsList aria-label="Tipo de movimiento" className="w-full sm:w-fit">
+			<TabsList
+				aria-label="Tipo de movimiento"
+				className="grid w-full grid-cols-2 sm:inline-flex sm:w-fit"
+			>
 				{TABS.map((t) => (
 					<TabsTrigger key={t.id} value={t.id} className="flex-1 sm:flex-none">
 						<t.icon aria-hidden="true" />

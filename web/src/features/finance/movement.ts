@@ -71,6 +71,24 @@ export function accountEffect(
 		}));
 }
 
+const REVERSAL_PREFIX = "Reversal: ";
+
+/**
+ * Título para mostrar. La API describe los reversos como `"Reversal: <original>"`
+ * (dato guardado, en inglés): la UI lo presenta como «Reverso de «…»».
+ */
+export function movementTitle(
+	tx: Pick<Transaction, "kind" | "description">,
+	kindLabel: (kind: string) => string,
+): string {
+	const text = tx.description?.trim();
+	if (!text) return kindLabel(tx.kind);
+	if (tx.kind === "reversal" && text.startsWith(REVERSAL_PREFIX)) {
+		return `Reverso de «${text.slice(REVERSAL_PREFIX.length)}»`;
+	}
+	return text;
+}
+
 /** `"12.50"` con signo −1 → `"-12.50"`, para `formatAmount(…, { signDisplay })`. */
 export function signed(amount: string, sign: 1 | -1): string {
 	if (sign > 0) return amount;

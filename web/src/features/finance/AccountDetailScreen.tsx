@@ -1,6 +1,7 @@
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
+	ChevronLeftIcon,
 	PencilIcon,
 	Trash2Icon,
 } from "lucide-react";
@@ -121,12 +122,15 @@ function AccountDetail({
 	return (
 		<div className="flex flex-col gap-8 p-4 sm:p-7">
 			<div className="flex flex-col gap-4">
-				<a
-					href={financeRoutes.accounts(ws)}
-					className="w-fit text-[13px] font-semibold text-paper-3 hover:text-paper"
-				>
-					Cuentas
-				</a>
+				<nav aria-label="Ruta">
+					<a
+						href={financeRoutes.accounts(ws)}
+						className="inline-flex w-fit items-center gap-1 text-[13px] font-semibold text-paper-3 hover:text-paper"
+					>
+						<ChevronLeftIcon aria-hidden="true" className="size-4" />
+						Todas las cuentas
+					</a>
+				</nav>
 				<div className="flex flex-wrap items-end gap-x-5 gap-y-2">
 					<h1 className="display max-w-full text-[48px] leading-[0.88] break-words sm:text-[72px]">
 						{a.name}

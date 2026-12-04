@@ -8,6 +8,7 @@ import type { Account, Category } from "../hooks";
 import { transactionKindLabel } from "../labels";
 import {
 	accountEffect,
+	movementTitle,
 	summarizeMovement,
 	type Transaction,
 } from "../movement";
@@ -65,7 +66,7 @@ export function LedgerTable({
 						</th>
 						<th
 							scope="col"
-							className="label-caps py-2 pr-3 text-left whitespace-nowrap"
+							className="label-caps hidden py-2 pr-3 text-left whitespace-nowrap sm:table-cell"
 						>
 							Fecha
 						</th>
@@ -92,7 +93,7 @@ export function LedgerTable({
 							: undefined;
 						const projectId = projectOf.get(tx.id);
 						const project = projectId ? projects.get(projectId) : undefined;
-						const title = tx.description || transactionKindLabel(tx.kind);
+						const title = movementTitle(tx, transactionKindLabel);
 
 						let amount: ReactNode;
 						if (accountId) {
@@ -123,7 +124,7 @@ export function LedgerTable({
 							summary.out.length + summary.in.length > 2
 						) {
 							amount = (
-								<span className="inline-flex flex-wrap items-center justify-end gap-x-1.5">
+								<span className="inline-flex flex-col items-end gap-x-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
 									{summary.out.map((f) => (
 										<MoneyText
 											key={`o${f.accountId}`}
@@ -194,7 +195,7 @@ export function LedgerTable({
 										label={reversed ? "Revertida" : "Registrada"}
 									/>
 								</td>
-								<td className="tabular py-3 pr-3 whitespace-nowrap text-paper-3">
+								<td className="tabular hidden py-3 pr-3 whitespace-nowrap text-paper-3 sm:table-cell">
 									{shortDate(tx.occurred_at, timeZone)}
 								</td>
 								<td className="py-3 pr-3">
@@ -257,6 +258,9 @@ export function LedgerTable({
 										) : null}
 									</span>
 									<span className="mt-1 block text-[12px] text-paper-3 md:hidden">
+										<span className="tabular sm:hidden">
+											{shortDate(tx.occurred_at, timeZone)} ·{" "}
+										</span>
 										{route}
 									</span>
 								</td>

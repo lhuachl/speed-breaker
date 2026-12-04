@@ -98,11 +98,14 @@ export function FinanceFrame({ ws, section, children }: FinanceFrameProps) {
 					</ul>
 				</nav>
 				{writable && section !== "nuevo" ? (
-					<div className="hidden items-center sm:flex">
-						<Button asChild size="sm">
-							<a href={financeRoutes.newMovement(ws)}>
+					<div className="flex items-center">
+						<Button asChild size="sm" className="max-sm:size-9 max-sm:px-0">
+							<a
+								href={financeRoutes.newMovement(ws)}
+								aria-label="Nuevo movimiento"
+							>
 								<PlusIcon aria-hidden="true" />
-								Nuevo movimiento
+								<span className="max-sm:sr-only">Nuevo movimiento</span>
 							</a>
 						</Button>
 					</div>
@@ -117,15 +120,6 @@ export function FinanceFrame({ ws, section, children }: FinanceFrameProps) {
 					role: workspace.role ?? "viewer",
 				})
 			)}
-			{writable && section !== "nuevo" ? (
-				<a
-					href={financeRoutes.newMovement(ws)}
-					className="fixed right-4 bottom-[76px] z-20 flex size-14 items-center justify-center bg-ink-amarillo text-ground sm:hidden"
-					aria-label="Nuevo movimiento"
-				>
-					<PlusIcon aria-hidden="true" className="size-6" />
-				</a>
-			) : null}
 		</div>
 	);
 }
@@ -170,7 +164,7 @@ export function ScreenTitle({
 }) {
 	return (
 		<div className="flex flex-wrap items-end gap-x-5 gap-y-3">
-			<h1 className="display text-[56px] leading-[0.85] sm:text-[80px] xl:text-[96px]">
+			<h1 className="display text-[48px] leading-[0.92] sm:text-[80px] sm:leading-[0.86] xl:text-[96px]">
 				{title}
 			</h1>
 			{aside ? (

@@ -1,9 +1,10 @@
 import {
 	ArrowDownWideNarrowIcon,
 	ArrowUpNarrowWideIcon,
+	ListFilterIcon,
 	XIcon,
 } from "lucide-react";
-import { type ReactNode, useId, useMemo } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { ErrorNotice } from "@/components/states/ErrorNotice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Project } from "@/hooks/use-projects";
+import { cn } from "@/lib/utils";
 import {
 	type LedgerFilter,
 	useAccounts,
@@ -94,14 +96,32 @@ export function LedgerView({
 		(key) => params[key] && !(accountId && key === "account"),
 	);
 	const ascending = filter.sort === "occurred_at";
+	const [filtersOpen, setFiltersOpen] = useState(false);
 
 	const choose = (key: string) => (value: string) =>
 		setParams({ [key]: value === ALL ? null : value });
 
 	return (
 		<div className="flex flex-col gap-5">
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				className="self-start sm:hidden"
+				aria-expanded={filtersOpen}
+				aria-controls={`${id}-filters`}
+				onClick={() => setFiltersOpen((open) => !open)}
+			>
+				<ListFilterIcon aria-hidden="true" />
+				{filtersOpen ? "Ocultar filtros" : "Filtros"}
+				{activeFilters.length > 0 ? ` (${activeFilters.length})` : ""}
+			</Button>
 			<form
-				className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:flex xl:flex-wrap xl:items-end"
+				id={`${id}-filters`}
+				className={cn(
+					"grid-cols-2 gap-3 sm:grid md:grid-cols-3 xl:flex xl:flex-wrap xl:items-end",
+					filtersOpen ? "grid" : "hidden",
+				)}
 				aria-label="Filtros del ledger"
 				onSubmit={(e) => e.preventDefault()}
 			>
