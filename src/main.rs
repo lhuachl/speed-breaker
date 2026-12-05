@@ -17,7 +17,14 @@ fn main() -> Result<(), bootstrap::BootError> {
         return Ok(());
     }
 
-    let _ = dotenvy::dotenv();
+    // Sin `.env` se usa el entorno tal cual; un `.env` mal escrito se rechaza,
+    // porque dotenvy deja de leer en la primera línea inválida y las variables
+    // siguientes desaparecerían sin aviso.
+    if let Err(err) = dotenvy::dotenv()
+        && !err.not_found()
+    {
+        return Err(format!("no se pudo leer .env: {err}").into());
+    }
     let config = Config::from_env()?;
 
     // Sentry arranca antes del runtime para capturar también pánicos tempranos.
