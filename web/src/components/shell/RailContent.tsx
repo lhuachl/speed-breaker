@@ -157,9 +157,16 @@ function SessionFooter({
 					{me.data?.display_name ?? " "}
 				</span>
 			</a>
-			<Button variant="ghost" size="sm" onClick={logout} disabled={leaving}>
+			{/* Solo el icono: el nombre de la cuenta se queda con el ancho del riel. */}
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				onClick={logout}
+				disabled={leaving}
+				title="Salir"
+			>
 				<LogOutIcon aria-hidden="true" />
-				Salir
+				<span className="sr-only">Salir</span>
 			</Button>
 		</div>
 	);
