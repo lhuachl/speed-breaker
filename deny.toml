@@ -19,6 +19,7 @@ unmaintained = "all"
 ignore = [
     { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 (Marvin, canal lateral de tiempos al descifrar o firmar con clave privada) llega solo por openidconnect 4.1, que únicamente verifica firmas RS256 de Google con claves públicas; el flujo OAuth está desactivado sin GOOGLE_CLIENT_ID (to-do del README). Quitar al actualizar openidconnect a una versión con rsa 0.10. Revisar antes de 2027-03-31." },
     { id = "RUSTSEC-2026-0543", reason = "chrono figura como sin mantenimiento desde 2026-09, sin vulnerabilidad conocida ni versión corregida. Es dependencia directa (y de sqlx); migrar a jiff o time requiere cambiar src/ y migraciones de tipos. Revisar antes de 2027-03-31." },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz figura como sin mantenimiento desde 2026-09, sin vulnerabilidad conocida ni versión corregida. Solo aporta la base IANA para convertir días locales del workspace (src/shared/time.rs, ADR 0012); se reemplaza junto con chrono al migrar a jiff. Revisar antes de 2027-03-31." },
 ]
 
 # ---------------------------------------------------------------- licencias
