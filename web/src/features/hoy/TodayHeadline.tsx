@@ -6,6 +6,11 @@ interface TodayHeadlineProps {
 	totalSeconds: number;
 	/** `false` mientras carga: la cifra se sustituye por un hueco del mismo tamaño. */
 	ready: boolean;
+	/**
+	 * `false` en una cuenta sin proyectos ni horas: un «0:00» a 200 px sería lo
+	 * más ruidoso de la pantalla y empujaría el primer paso fuera de la vista.
+	 */
+	showFigure?: boolean;
 }
 
 /**
@@ -17,6 +22,7 @@ export function TodayHeadline({
 	timeZone,
 	totalSeconds,
 	ready,
+	showFigure = true,
 }: TodayHeadlineProps) {
 	const hours = formatHoursMinutes(totalSeconds);
 	return (
@@ -32,7 +38,7 @@ export function TodayHeadline({
 					<span className="text-paper-4">{timeZone.replaceAll("_", " ")}</span>
 				</p>
 			</div>
-			{ready ? (
+			{!showFigure ? null : ready ? (
 				<p
 					className="display ink-bands tabular mt-1.5 w-fit text-[120px] leading-[0.8] sm:text-[160px] xl:text-[200px]"
 					data-testid="today-hours"

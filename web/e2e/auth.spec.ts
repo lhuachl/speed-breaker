@@ -37,7 +37,12 @@ test("registering lands on the empty Hoy of the personal workspace", async ({
 	await expect(
 		page.getByRole("heading", { name: "Tu primer proyecto" }),
 	).toBeVisible();
-	await expect(page.getByTestId("today-hours")).toHaveText(/0:00/);
+	// Sin proyectos ni horas no hay «0:00» a escala de cartel: el primer paso
+	// y su botón quedan en la primera vista.
+	await expect(page.getByTestId("today-hours")).toHaveCount(0);
+	await expect(
+		page.getByRole("button", { name: "Crear y empezar" }),
+	).toBeInViewport();
 	await expect(
 		page.getByRole("button", { name: /Workspace: Personal/ }),
 	).toBeVisible();

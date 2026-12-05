@@ -121,6 +121,9 @@ export function HoyScreen({ ws }: { ws: string }) {
 	const headlineReady =
 		Boolean(today) && todaySummary.isSuccess && timer.isSuccess;
 	const noProjects = projects.isSuccess && (projects.data ?? []).length === 0;
+	// Cuenta nueva sin horas: sin cifra ni cinta de capacidad, el primer
+	// proyecto (y su botón) entra en la primera vista.
+	const emptyDay = noProjects && headlineReady && totalToday === 0;
 	const role = workspace?.role;
 
 	return (
@@ -132,18 +135,21 @@ export function HoyScreen({ ws }: { ws: string }) {
 						timeZone={timeZone}
 						totalSeconds={totalToday}
 						ready={headlineReady}
+						showFigure={!emptyDay}
 					/>
 				) : (
 					<HeadlineSkeleton />
 				)}
-				<CapacityBar
-					slices={slices}
-					capacityHours={capacity}
-					totalSeconds={totalToday}
-					projectsById={projectsById}
-					onCapacityChange={changeCapacity}
-				/>
-				<div className="mt-8">
+				{emptyDay ? null : (
+					<CapacityBar
+						slices={slices}
+						capacityHours={capacity}
+						totalSeconds={totalToday}
+						projectsById={projectsById}
+						onCapacityChange={changeCapacity}
+					/>
+				)}
+				<div className={emptyDay ? "mt-6" : "mt-8"}>
 					{noProjects ? (
 						<FirstProject ws={ws} />
 					) : (
