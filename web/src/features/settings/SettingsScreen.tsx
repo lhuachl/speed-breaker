@@ -39,9 +39,7 @@ function SettingsScreen({ ws, section }: SettingsScreenProps) {
 	return (
 		<div className="flex flex-col gap-6 p-4 sm:p-7">
 			<div className="flex flex-col gap-3">
-				<h1 className="display text-[64px] leading-[0.82] sm:text-[88px]">
-					Ajustes
-				</h1>
+				<h1 className="display-title">Ajustes</h1>
 				{workspace ? (
 					<p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-paper-3">
 						<span>
@@ -132,7 +130,7 @@ function SettingsNav({
 			{/* Móvil: una fila que se desplaza dentro de sí misma; escritorio: columna por grupos. */}
 			<div
 				ref={row}
-				className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-col lg:gap-6 lg:overflow-visible lg:px-0 lg:pb-0"
+				className="-mx-4 flex gap-1 px-4 pb-1 max-lg:scroll-row lg:mx-0 lg:flex-col lg:gap-6 lg:overflow-visible lg:px-0 lg:pb-0"
 			>
 				{SETTINGS_NAV.map((group) => (
 					<div

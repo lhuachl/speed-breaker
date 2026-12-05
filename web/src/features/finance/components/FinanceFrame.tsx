@@ -73,9 +73,9 @@ export function FinanceFrame({ ws, section, children }: FinanceFrameProps) {
 			<div className="flex items-stretch gap-3 border-b border-rule px-4 sm:px-7">
 				<nav
 					aria-label="Secciones de Finanzas"
-					className="-mb-px min-w-0 flex-1 overflow-x-auto"
+					className="scroll-row -mb-px flex min-w-0 flex-1"
 				>
-					<ul className="flex w-max">
+					<ul className="flex w-max shrink-0">
 						{SECTIONS.map((item) => {
 							const active = item.id === section;
 							return (
@@ -164,9 +164,7 @@ export function ScreenTitle({
 }) {
 	return (
 		<div className="flex flex-wrap items-end gap-x-5 gap-y-3">
-			<h1 className="display text-[48px] leading-[0.92] sm:text-[80px] sm:leading-[0.86] xl:text-[96px]">
-				{title}
-			</h1>
+			<h1 className="display-title">{title}</h1>
 			{aside ? (
 				<div className="pb-1 text-[13px] leading-snug text-paper-3">
 					{aside}

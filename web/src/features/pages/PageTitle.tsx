@@ -76,7 +76,7 @@ export function PageTitle({
 	useEffect(() => () => window.clearTimeout(timer.current), []);
 
 	const classes =
-		"display block w-full resize-none overflow-hidden bg-transparent pt-[0.12em] text-[44px] leading-[0.92] text-paper outline-none sm:text-[64px] xl:text-[80px]";
+		"display block w-full resize-none overflow-hidden bg-transparent pt-[0.12em] text-[44px] leading-[1.08] text-paper outline-none sm:text-[64px] xl:text-[80px]";
 
 	if (!editable) {
 		return (

@@ -91,9 +91,7 @@ export function SearchScreen({
 
 	return (
 		<div className="flex flex-col gap-8 p-4 sm:p-7">
-			<h1 className="display text-[72px] leading-[0.82] sm:text-[104px] xl:text-[132px]">
-				Buscar
-			</h1>
+			<h1 className="display-title">Buscar</h1>
 			<search className="max-w-[46rem]">
 				<form
 					onSubmit={(event) => {

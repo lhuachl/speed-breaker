@@ -132,7 +132,7 @@ function AccountDetail({
 					</a>
 				</nav>
 				<div className="flex flex-wrap items-end gap-x-5 gap-y-2">
-					<h1 className="display max-w-full text-[48px] leading-[0.88] break-words sm:text-[72px]">
+					<h1 className="display display-head max-w-full text-[48px] leading-[1.08] break-words sm:text-[72px]">
 						{a.name}
 					</h1>
 					<p className="flex flex-col pb-1 text-[13px] leading-snug text-paper-3">

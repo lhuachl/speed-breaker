@@ -37,7 +37,7 @@ import { inkFor } from "@/lib/inks";
 import { formatAmount } from "@/lib/money";
 import { go } from "@/lib/navigation";
 import { routes } from "@/lib/routes";
-import { cn } from "@/lib/utils";
+import { bindSeparators, cn } from "@/lib/utils";
 import { ReadOnlyNote, useAccess } from "./access";
 import { EconomicsPanel, type ProjectTab } from "./components/EconomicsPanel";
 import { LinkedTransactions } from "./components/LinkedTransactions";
@@ -280,8 +280,8 @@ function ProjectPoster({
 			className="grid gap-5 p-5 text-ground sm:p-7 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end xl:gap-x-10"
 			style={{ background: ink.cssVar }}
 		>
-			<h1 className="display text-[44px] leading-[0.86] break-words sm:text-[72px] xl:row-span-2 xl:text-[96px]">
-				{project.name}
+			<h1 className="display display-head text-[44px] leading-[1.08] break-words sm:text-[72px] xl:row-span-2 xl:text-[96px]">
+				{bindSeparators(project.name)}
 			</h1>
 			<dl className="grid grid-cols-2 gap-x-8 gap-y-3 sm:flex sm:flex-wrap xl:grid xl:grid-cols-2">
 				<PosterFact label="Estado">
@@ -312,6 +312,9 @@ function ProjectPoster({
 					<Button
 						variant="ink"
 						size="lg"
+						// Desactivado sobre la tinta del afiche: contorno y texto en negro
+						// tinta (≥5,6:1 con cualquier tinta), sin el velo al 50 %.
+						className="disabled:border disabled:border-ground disabled:bg-transparent disabled:text-ground disabled:opacity-100"
 						disabled={
 							running || flow.isPending || project.status === "archived"
 						}
