@@ -11,7 +11,7 @@ import {
 	TimerIcon,
 	TrashIcon,
 } from "lucide-react";
-import { type SubmitEvent, useEffect, useMemo, useState } from "react";
+import { type SubmitEvent, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { markForTask, StateMarkToggle } from "@/components/ink/StateMark";
 import { ErrorNotice } from "@/components/states/ErrorNotice";
@@ -477,6 +477,9 @@ function TaskTableRow({
 		today && task.due_date && task.due_date < today && !closed,
 	);
 	const indent = { paddingLeft: `${depth * 22}px` };
+	// «Añadir subtarea» abre un campo con foco: el menú no debe devolver el foco
+	// a su disparador al cerrarse (llega tarde y se lleva lo que se escribe).
+	const keepFocus = useRef(false);
 	return (
 		<>
 			<tr
@@ -677,8 +680,20 @@ function TaskTableRow({
 										<EllipsisIcon aria-hidden="true" />
 									</Button>
 								</DropdownMenuTrigger>
-								<DropdownMenuContent align="end" className="min-w-52">
-									<DropdownMenuItem onSelect={onAddSubtask}>
+								<DropdownMenuContent
+									align="end"
+									className="min-w-52"
+									onCloseAutoFocus={(event) => {
+										if (keepFocus.current) event.preventDefault();
+										keepFocus.current = false;
+									}}
+								>
+									<DropdownMenuItem
+										onSelect={() => {
+											keepFocus.current = true;
+											onAddSubtask();
+										}}
+									>
 										<PlusIcon aria-hidden="true" />
 										Añadir subtarea
 									</DropdownMenuItem>
