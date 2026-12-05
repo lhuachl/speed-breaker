@@ -1,6 +1,6 @@
-import { PlayIcon, SquareIcon } from "lucide-react";
+import { PlayIcon } from "lucide-react";
 import { useId, useState } from "react";
-import { toast } from "sonner";
+import { ProjectInk } from "@/components/ink/ProjectInk";
 import { useStartTimerFlow } from "@/components/timer/useStartTimerFlow";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -14,31 +14,33 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import type { Project } from "@/hooks/use-projects";
-import { useElapsedSeconds, useStopTimer, useTimer } from "@/hooks/use-timer";
-import { describeError } from "@/lib/errors";
+import { useTimer } from "@/hooks/use-timer";
 import { inkFor } from "@/lib/inks";
-import { formatClock } from "@/lib/time";
+import { routes } from "@/lib/routes";
 import { useProjectTasks } from "../../projects/hooks";
+import { formatClockTime } from "../zoned";
 
 const NONE = "none";
 
 /**
  * El temporizador compartido, desde Tiempo: arrancarlo en un proyecto y
- * tarea, o ver el que corre y detenerlo. La fuente de verdad es la misma que
- * la franja superior (`useTimer`), así nunca discrepan.
+ * tarea, o ver en qué corre. La fuente de verdad es la misma que la franja
+ * superior (`useTimer`), y la franja es la única que lo detiene: aquí nunca
+ * hay un segundo cronómetro ni un segundo «Detener».
  */
 export function TimerControl({
 	ws,
 	projects,
 	projectsById,
+	timeZone,
 }: {
 	ws: string;
 	projects: Project[];
 	projectsById: Map<string, Project>;
+	timeZone: string;
 }) {
 	const id = useId();
 	const timer = useTimer(ws);
-	const stop = useStopTimer(ws);
 	const flow = useStartTimerFlow(ws);
 	const [project, setProject] = useState(NONE);
 	const [task, setTask] = useState(NONE);
@@ -48,7 +50,6 @@ export function TimerControl({
 		ws,
 		running ? (running.project_id ?? "") : project === NONE ? "" : project,
 	);
-	const elapsed = useElapsedSeconds(running, timer.dataUpdatedAt);
 
 	if (timer.isLoading) {
 		return <Skeleton className="h-[88px] w-full" />;
@@ -61,38 +62,42 @@ export function TimerControl({
 		const runningTask = running.task_id
 			? (tasks.data ?? []).find((t) => t.id === running.task_id)?.title
 			: undefined;
+		// Solo el contexto: el cronómetro y «Detener» viven en la franja de la
+		// barra superior, la única acción primaria del temporizador.
+		const href = running.project_id
+			? running.task_id
+				? `${routes.project(ws, running.project_id)}?tarea=${encodeURIComponent(running.task_id)}`
+				: routes.project(ws, running.project_id)
+			: null;
 		return (
 			<section
 				aria-label="Temporizador en marcha"
-				className="flex flex-wrap items-center gap-x-5 gap-y-3 border border-ink-fucsia p-4"
+				className="flex flex-wrap items-center gap-x-5 gap-y-2 border border-rule p-4"
 			>
-				<div className="flex min-w-0 flex-1 flex-col">
-					<span className="text-[13px] font-semibold text-paper-3">
-						En marcha
+				<div className="flex min-w-0 flex-1 flex-col gap-1">
+					<span className="text-[13px] text-paper-3">
+						En marcha desde las{" "}
+						<time dateTime={running.started_at} className="tabular">
+							{formatClockTime(running.started_at, timeZone)}
+						</time>
+						. Lo detienes en la franja de arriba.
 					</span>
-					<span className="truncate font-extrabold">
-						{runningProject?.name ?? "Sin proyecto"}
-						{runningTask ? ` · ${runningTask}` : ""}
+					<span className="flex min-w-0 items-center gap-2 font-extrabold">
+						{runningProject ? <ProjectInk project={runningProject} /> : null}
+						<span className="truncate">
+							{runningProject?.name ?? "Sin proyecto"}
+							{runningTask ? ` · ${runningTask}` : ""}
+						</span>
 					</span>
 				</div>
-				<time
-					className="display ink-bands tabular text-[44px] leading-none"
-					aria-live="off"
-				>
-					{formatClock(elapsed)}
-				</time>
-				<Button
-					variant="destructive"
-					onClick={() =>
-						stop.mutate(undefined, {
-							onError: (e) => toast.error(describeError(e, "time.stop").title),
-						})
-					}
-					disabled={stop.isPending}
-				>
-					<SquareIcon aria-hidden="true" className="fill-current" />
-					Detener
-				</Button>
+				{href ? (
+					<a
+						href={href}
+						className="text-sm font-semibold text-paper-2 underline hover:text-paper"
+					>
+						{running.task_id ? "Ver la tarea" : "Ver el proyecto"}
+					</a>
+				) : null}
 			</section>
 		);
 	}
