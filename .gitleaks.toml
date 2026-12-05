@@ -15,6 +15,9 @@ regexes = [
     '''^0123456789abcdef0123456789abcdef$''',
     # Marcador de deploy/env.prod.example.
     '''^cambia-esto-por-64-caracteres-aleatorios$''',
+    # API keys ficticias de las pruebas de la web (features/settings/*.test.tsx).
+    '''^sbk_0123456789abcdef_secreto$''',
+    '''^sbk_0123456789abcdef_c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0$''',
     # Marcador de .env.example.
     '''^change-me-to-a-64-byte-random-value$''',
 ]
