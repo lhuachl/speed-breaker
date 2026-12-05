@@ -1,4 +1,5 @@
 import type { Schema } from "@/lib/api/client";
+import { transactionTitle } from "@/lib/transactions";
 
 export type Transaction = Schema<"TransactionView">;
 export type Entry = Schema<"EntryView">;
@@ -71,22 +72,16 @@ export function accountEffect(
 		}));
 }
 
-const REVERSAL_PREFIX = "Reversal: ";
-
 /**
  * Título para mostrar. La API describe los reversos como `"Reversal: <original>"`
- * (dato guardado, en inglés): la UI lo presenta como «Reverso de «…»».
+ * (dato guardado, en inglés): la UI lo presenta como «Reverso de «…»» (ver
+ * `lib/transactions`, compartido con proyectos, Hoy y menciones).
  */
 export function movementTitle(
 	tx: Pick<Transaction, "kind" | "description">,
 	kindLabel: (kind: string) => string,
 ): string {
-	const text = tx.description?.trim();
-	if (!text) return kindLabel(tx.kind);
-	if (tx.kind === "reversal" && text.startsWith(REVERSAL_PREFIX)) {
-		return `Reverso de «${text.slice(REVERSAL_PREFIX.length)}»`;
-	}
-	return text;
+	return transactionTitle(tx, kindLabel);
 }
 
 /** `"12.50"` con signo −1 → `"-12.50"`, para `formatAmount(…, { signDisplay })`. */
