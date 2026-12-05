@@ -11,7 +11,7 @@ import {
 	TimerIcon,
 	TrashIcon,
 } from "lucide-react";
-import { type SubmitEvent, useMemo, useState } from "react";
+import { type SubmitEvent, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { markForTask, StateMarkToggle } from "@/components/ink/StateMark";
 import { ErrorNotice } from "@/components/states/ErrorNotice";
@@ -76,6 +76,7 @@ import {
 	type TaskRow,
 	visibleRows,
 } from "../tree";
+import { useSearchParam } from "../url";
 import { TaskSheet } from "./TaskSheet";
 
 const ALL = "all";
@@ -109,6 +110,14 @@ export function TaskTree({ ws, project, writable, today }: TaskTreeProps) {
 	const [addingUnder, setAddingUnder] = useState<string | null>(null);
 	const [selected, setSelected] = useState<Task | null>(null);
 	const [deleting, setDeleting] = useState<Task | null>(null);
+	// `?tarea=<id>` (p. ej. desde una mención en una página) abre su ficha.
+	const [taskParam, setTaskParam] = useSearchParam("tarea");
+	useEffect(() => {
+		if (!taskParam || !tasks.data) return;
+		const target = tasks.data.find((task) => task.id === taskParam);
+		if (target) setSelected(target);
+		setTaskParam(null);
+	}, [taskParam, tasks.data, setTaskParam]);
 
 	const memberList = members.data ?? [];
 	const memberName = useMemo(

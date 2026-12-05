@@ -47,7 +47,7 @@ export function mentionHref(ws: string, target: MentionTarget): string | null {
 		case "finance_account":
 			return `${routes.finance(ws)}/cuentas/${target.id}`;
 		case "finance_transaction":
-			return `${routes.finance(ws)}/transacciones/${target.id}`;
+			return `${routes.finance(ws)}/movimientos?tx=${encodeURIComponent(target.id)}`;
 		default:
 			return null;
 	}

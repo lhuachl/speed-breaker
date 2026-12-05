@@ -9,9 +9,7 @@ import { registerViaUi, uniqueEmail } from "./helpers";
  * que se prueba se hace por la UI.
  */
 
-const MAILPIT =
-	process.env.MAILPIT_URL ??
-	`http://localhost:${process.env.WEB_E2E_MAILPIT_PORT ?? "58026"}`;
+const MAILPIT = process.env.E2E_MAILPIT_URL ?? "http://localhost:58026";
 
 function workspaceOf(page: Page): string {
 	const match = /\/w\/([0-9a-f-]{36})\//.exec(page.url());

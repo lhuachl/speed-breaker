@@ -17,6 +17,9 @@ export E2E_IMAGE="${E2E_IMAGE:-speed-breaker:e2e}"
 export WEB_E2E_IMAGE="${WEB_E2E_IMAGE:-speed-breaker-web:e2e}"
 export WEB_E2E_PORT="${WEB_E2E_PORT:-4398}"
 export WEB_E2E_PROJECT="${WEB_E2E_PROJECT:-speed-breaker-web-e2e}"
+export WEB_E2E_MAILPIT_PORT="${WEB_E2E_MAILPIT_PORT:-58026}"
+# Las specs que leen invitaciones consultan Mailpit en esta URL.
+export E2E_MAILPIT_URL="${E2E_MAILPIT_URL:-http://localhost:$WEB_E2E_MAILPIT_PORT}"
 COMPOSE=(docker compose -f "$ROOT/web/e2e/compose.yml")
 
 if [[ "${E2E_SKIP_BUILD:-0}" != "1" ]]; then
