@@ -220,7 +220,7 @@ export default function BlockEditor({
 				key: `${option.type}:${option.id}`,
 				label: option.label,
 				group: group.heading,
-				ink: chipInk(option.type, option.type === "project" ? option : null),
+				...inkOf(option),
 				...(option.detail ? { detail: option.detail } : {}),
 			})),
 		);
@@ -1344,6 +1344,16 @@ function Marker({
 		);
 	}
 	return null;
+}
+
+/** Muestra de tinta de una opción `@`: la del proyecto (o del proyecto de la tarea). */
+function inkOf(option: MentionOption): { ink?: string } {
+	const projectId = option.type === "project" ? option.id : option.projectId;
+	const ink = chipInk(
+		option.type,
+		projectId ? { id: projectId, color: option.color ?? null } : null,
+	);
+	return ink ? { ink } : {};
 }
 
 function MentionAtom({

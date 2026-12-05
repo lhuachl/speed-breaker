@@ -8,6 +8,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { useProjects } from "@/hooks/use-projects";
 import { api, fetchAllPages, type Schema, unwrap } from "@/lib/api/client";
+import { transactionTitle } from "@/lib/transactions";
 import { pageKeys } from "./keys";
 import { type MentionTarget, matchesQuery } from "./mentions";
 import type { BlockOperation, BlockTree } from "./model";
@@ -318,7 +319,7 @@ export interface MentionOption {
 }
 
 function txLabel(tx: Schema<"TransactionView">): string {
-	return tx.description?.trim() || TX_KIND[tx.kind] || "Transacción";
+	return transactionTitle(tx, (kind) => TX_KIND[kind] ?? "Transacción");
 }
 
 const TX_KIND: Record<string, string> = {
@@ -551,11 +552,19 @@ async function resolveMention(
 			const task = await unwrap(
 				api.GET("/workspaces/{workspace_id}/tasks/{id}", { params: { path } }),
 			);
+			// La tarea lleva la tinta de su proyecto: su `color` decide la tinta
+			// (sin él, el hash del id, igual que `inkFor` en todas las vistas).
+			const project = await unwrap(
+				api.GET("/workspaces/{workspace_id}/projects/{id}", {
+					params: { path: { workspace_id: ws, id: task.project_id } },
+				}),
+			).catch(() => null);
 			return {
 				title: task.title,
 				missing: false,
 				archived: false,
 				projectId: task.project_id,
+				color: project?.color ?? null,
 			};
 		}
 		case "finance_account": {
