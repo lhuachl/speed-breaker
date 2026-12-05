@@ -153,7 +153,9 @@ function SessionFooter({
 				aria-label={`${me.data?.display_name ?? "Tu cuenta"}: perfil y ajustes`}
 			>
 				<UserRoundIcon aria-hidden="true" className="size-3.5 shrink-0" />
-				<span className="truncate">{me.data?.display_name ?? " "}</span>
+				<span className="line-clamp-2 leading-snug break-words">
+					{me.data?.display_name ?? " "}
+				</span>
 			</a>
 			<Button variant="ghost" size="sm" onClick={logout} disabled={leaving}>
 				<LogOutIcon aria-hidden="true" />
