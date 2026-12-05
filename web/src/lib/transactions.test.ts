@@ -36,8 +36,8 @@ describe("transactionTitle", () => {
 });
 
 describe("bindSeparators", () => {
-	it("binds the middle dot to the next word with a no-break space", () => {
-		expect(bindSeparators("Café Tunari · web")).toBe("Café Tunari · web");
+	it("binds the middle dot to the previous word with a no-break space", () => {
+		expect(bindSeparators("Café Tunari · web")).toBe("Café Tunari · web");
 		expect(bindSeparators("Sin separador")).toBe("Sin separador");
 	});
 });

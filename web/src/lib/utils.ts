@@ -8,9 +8,9 @@ export function cn(...inputs: ClassValue[]): string {
 
 /**
  * Nombres compuestos «Cliente · encargo»: el «·» queda pegado a la palabra
- * siguiente con un espacio duro, así un titular que se parte nunca deja el
- * punto colgando al final de una línea.
+ * anterior con un espacio duro, así un titular que se parte nunca empieza
+ * una línea con el punto: se corta como «Cliente · / encargo».
  */
 export function bindSeparators(text: string): string {
-	return text.replace(/\s+·\s+/g, " · ");
+	return text.replace(/\s+·\s+/g, " · ");
 }

@@ -280,7 +280,7 @@ function ProjectPoster({
 			className="grid gap-5 p-5 text-ground sm:p-7 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end xl:gap-x-10"
 			style={{ background: ink.cssVar }}
 		>
-			<h1 className="display display-head text-[44px] leading-[1.08] break-words sm:text-[72px] xl:row-span-2 xl:text-[96px]">
+			<h1 className="display display-head text-balance text-[44px] leading-[1.08] break-words sm:text-[72px] xl:row-span-2 xl:text-[80px]">
 				{bindSeparators(project.name)}
 			</h1>
 			<dl className="grid grid-cols-2 gap-x-8 gap-y-3 sm:flex sm:flex-wrap xl:grid xl:grid-cols-2">

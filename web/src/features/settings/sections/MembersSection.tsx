@@ -155,7 +155,7 @@ export function MembersSection({ ws, me, role }: SectionProps) {
 									>
 										<td className="max-w-0 py-3 pr-3">
 											<div className="flex min-w-0 flex-col">
-												<span className="truncate font-semibold text-paper">
+												<span className="font-semibold text-paper [overflow-wrap:anywhere] md:truncate">
 													{member.display_name}
 													{self ? (
 														<span className="ml-2 text-xs font-normal text-paper-3">
@@ -163,7 +163,7 @@ export function MembersSection({ ws, me, role }: SectionProps) {
 														</span>
 													) : null}
 												</span>
-												<span className="truncate text-xs text-paper-3">
+												<span className="text-xs text-paper-3 [overflow-wrap:anywhere] md:truncate">
 													{member.email}
 												</span>
 											</div>
