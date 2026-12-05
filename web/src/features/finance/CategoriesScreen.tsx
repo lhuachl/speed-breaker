@@ -190,7 +190,7 @@ function CategoryColumn({
 							value={name}
 							onChange={(e) => setName(e.target.value)}
 							maxLength={80}
-							placeholder={hint.split(",")[0]}
+							placeholder={`p. ej. ${hint.split(",")[0]}`}
 							autoComplete="off"
 						/>
 						<Button type="submit" variant="outline" disabled={create.isPending}>

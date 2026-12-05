@@ -101,7 +101,7 @@ export function CreateProjectForm({
 					id={`${id}-name`}
 					value={name}
 					onChange={(e) => setName(e.target.value)}
-					placeholder="Cliente · encargo"
+					placeholder="p. ej. Cliente · encargo"
 					maxLength={200}
 					autoComplete="off"
 					aria-invalid={Boolean(fieldError("name"))}
@@ -118,7 +118,7 @@ export function CreateProjectForm({
 						value={amount}
 						onChange={(e) => setAmount(e.target.value)}
 						inputMode="decimal"
-						placeholder="45,50"
+						placeholder="p. ej. 45,50"
 						autoComplete="off"
 						className="tabular"
 						aria-invalid={Boolean(fieldError("hourly_rate.amount"))}

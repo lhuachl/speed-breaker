@@ -178,7 +178,7 @@ export function ProjectSheet({
 							id={`${id}-name`}
 							value={form.name}
 							onChange={(e) => set("name", e.target.value)}
-							placeholder="Cliente · encargo"
+							placeholder="p. ej. Cliente · encargo"
 							maxLength={200}
 							autoComplete="off"
 							aria-invalid={Boolean(fieldError("name"))}
@@ -214,7 +214,7 @@ export function ProjectSheet({
 								value={form.amount}
 								onChange={(e) => set("amount", e.target.value)}
 								inputMode="decimal"
-								placeholder="45,50"
+								placeholder="p. ej. 45,50"
 								autoComplete="off"
 								className="tabular"
 								aria-invalid={Boolean(fieldError("hourly_rate.amount"))}
@@ -339,7 +339,7 @@ export function ProjectSheet({
 							onChange={(e) => set("description", e.target.value)}
 							rows={5}
 							maxLength={100_000}
-							placeholder="Alcance, contactos, acuerdos…"
+							placeholder="p. ej. alcance, contactos, acuerdos…"
 							aria-invalid={Boolean(fieldError("description"))}
 							aria-describedby={`${id}-description-msg`}
 						/>

@@ -266,7 +266,7 @@ function CustomCurrencyForm({
 						id={`${id}-code`}
 						value={code}
 						onChange={(e) => setCode(e.target.value.toUpperCase())}
-						placeholder="HRS"
+						placeholder="p. ej. HRS"
 						maxLength={16}
 						autoComplete="off"
 						className="uppercase"
@@ -280,7 +280,7 @@ function CustomCurrencyForm({
 						id={`${id}-name`}
 						value={name}
 						onChange={(e) => setName(e.target.value)}
-						placeholder="Horas del bono"
+						placeholder="p. ej. Horas del bono"
 						maxLength={80}
 						autoComplete="off"
 						aria-invalid={Boolean(field("name"))}

@@ -252,7 +252,7 @@ function CreateWorkspaceForm() {
 						onChange={(e) => setName(e.target.value)}
 						maxLength={120}
 						autoComplete="off"
-						placeholder="Estudio · cliente"
+						placeholder="p. ej. Estudio · cliente"
 						aria-invalid={Boolean(nameError)}
 						aria-describedby={`${id}-name-msg`}
 					/>

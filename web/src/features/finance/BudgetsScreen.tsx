@@ -435,7 +435,7 @@ function BudgetForm({ ws }: { ws: string }) {
 						value={amount}
 						onChange={(e) => setAmount(e.target.value)}
 						inputMode="decimal"
-						placeholder="300,00"
+						placeholder="p. ej. 300,00"
 						className="tabular"
 						autoComplete="off"
 					/>
