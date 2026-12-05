@@ -123,9 +123,7 @@ export function ProjectsScreen({ ws }: { ws: string }) {
 		<div className="flex flex-col gap-7 p-4 sm:p-7">
 			<header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
 				<div className="flex flex-wrap items-end gap-x-6 gap-y-2">
-					<h1 className="display text-[64px] leading-[0.82] sm:text-[104px] xl:text-[132px]">
-						Proyectos
-					</h1>
+					<h1 className="display-title">Proyectos</h1>
 					{all.isSuccess && !workspaceEmpty ? (
 						<p className="mb-1 flex items-baseline gap-2">
 							<span className="display ink-bands tabular text-[56px] leading-[0.85] sm:text-[80px]">

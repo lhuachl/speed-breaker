@@ -1,7 +1,6 @@
 import {
 	CircleCheckIcon,
 	InfoIcon,
-	Loader2Icon,
 	OctagonXIcon,
 	TriangleAlertIcon,
 } from "lucide-react";
@@ -20,7 +19,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
 				info: <InfoIcon className="size-4 text-ink-cian" />,
 				warning: <TriangleAlertIcon className="size-4 text-ink-naranja" />,
 				error: <OctagonXIcon className="size-4 text-ink-fucsia" />,
-				loading: <Loader2Icon className="size-4 animate-spin" />,
+				// Sin spinner (el mundo solo barre en horizontal): una banda que barre.
+				loading: <span aria-hidden="true" className="ink-sweep-bar" />,
 			}}
 			toastOptions={{
 				classNames: {

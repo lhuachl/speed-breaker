@@ -315,7 +315,7 @@ function InviteForm({ ws, role }: { ws: string; role: Role | null }) {
 						autoComplete="off"
 						value={email}
 						onChange={(e) => setEmail(e.target.value)}
-						placeholder="nombre@dominio.com"
+						placeholder="p. ej. nombre@dominio.com"
 						aria-invalid={Boolean(emailError)}
 						aria-describedby={`${id}-email-msg`}
 					/>

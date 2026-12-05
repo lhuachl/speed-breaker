@@ -368,7 +368,7 @@ function RateForm({
 					value={rate}
 					onChange={(e) => setRate(e.target.value)}
 					inputMode="decimal"
-					placeholder="6,96"
+					placeholder="p. ej. 6,96"
 					className="tabular"
 					autoComplete="off"
 				/>
@@ -457,7 +457,7 @@ function CurrencyForm({ ws }: { ws: string }) {
 						{...describedBy(`${id}-code`, fieldError("code"))}
 						value={code}
 						onChange={(e) => setCode(e.target.value.toUpperCase())}
-						placeholder="HRS"
+						placeholder="p. ej. HRS"
 						maxLength={16}
 						autoComplete="off"
 						className="font-semibold uppercase"
@@ -478,7 +478,7 @@ function CurrencyForm({ ws }: { ws: string }) {
 					{...describedBy(`${id}-name`, fieldError("name"))}
 					value={name}
 					onChange={(e) => setName(e.target.value)}
-					placeholder="Horas de trabajo"
+					placeholder="p. ej. Horas de trabajo"
 					maxLength={80}
 					autoComplete="off"
 				/>

@@ -28,6 +28,7 @@ import type { Project } from "@/hooks/use-projects";
 import { isApiError } from "@/lib/api/client";
 import { describeError } from "@/lib/errors";
 import { formatAmount } from "@/lib/money";
+import { localizeDescription } from "@/lib/transactions";
 import { cn } from "@/lib/utils";
 import {
 	type Account,
@@ -429,12 +430,15 @@ function MetadataForm({
 	const [tags, setTags] = useState(tx.tags.join(", "));
 	const [note, setNote] = useState(tx.note ?? "");
 	const kind = categoryKindFor(tx);
+	// La descripción de un reverso la pone la API («Reversal: …», en inglés):
+	// se enseña localizada y de solo lectura, como en el libro.
+	const reversal = tx.kind === "reversal";
 	const options = categories.filter((c) => c.kind === kind);
 	const error = update.error
 		? describeError(update.error, "finance.transaction.update")
 		: null;
 	const dirty =
-		description !== (tx.description ?? "") ||
+		(!reversal && description !== (tx.description ?? "")) ||
 		categoryId !== (tx.category_id ?? NONE) ||
 		tags !== tx.tags.join(", ") ||
 		note !== (tx.note ?? "");
@@ -443,7 +447,7 @@ function MetadataForm({
 		event.preventDefault();
 		update.mutate(
 			{
-				description: description.trim() || null,
+				...(reversal ? {} : { description: description.trim() || null }),
 				note: note.trim() || null,
 				tags: parseTags(tags),
 				...(kind
@@ -466,13 +470,27 @@ function MetadataForm({
 				id={`${id}-desc`}
 				label="Descripción"
 				error={error?.fields.description}
+				hint={
+					reversal
+						? "La pone Speed-Breaker: nombra la transacción que anula."
+						: undefined
+				}
 			>
-				<Input
-					{...describedBy(`${id}-desc`, error?.fields.description)}
-					value={description}
-					onChange={(e) => setDescription(e.target.value)}
-					maxLength={200}
-				/>
+				{reversal ? (
+					<Input
+						{...describedBy(`${id}-desc`, error?.fields.description)}
+						value={localizeDescription(tx.kind, tx.description) ?? ""}
+						readOnly
+						className="border-rule text-paper-2"
+					/>
+				) : (
+					<Input
+						{...describedBy(`${id}-desc`, error?.fields.description)}
+						value={description}
+						onChange={(e) => setDescription(e.target.value)}
+						maxLength={200}
+					/>
+				)}
 			</Field>
 			{kind ? (
 				<Field
@@ -508,7 +526,7 @@ function MetadataForm({
 					{...describedBy(`${id}-tags`, error?.fields.tags)}
 					value={tags}
 					onChange={(e) => setTags(e.target.value)}
-					placeholder="cliente-a, viaje"
+					placeholder="p. ej. cliente-a, viaje"
 				/>
 			</Field>
 			<Field id={`${id}-note`} label="Nota" error={error?.fields.note}>

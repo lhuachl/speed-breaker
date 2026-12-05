@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { inkFor, ON_INK } from "@/lib/inks";
+import { type InkSource, inkFor, ON_INK } from "@/lib/inks";
 import { cn } from "@/lib/utils";
 import { useMention } from "./hooks";
 import {
@@ -26,20 +26,18 @@ const ICONS: Record<string, LucideIcon> = {
 	finance_transaction: ArrowLeftRightIcon,
 };
 
-/** Tinta fija por tipo; un proyecto (o la tarea de un proyecto) lleva la suya. */
-const TYPE_INK: Record<string, string> = {
-	page: "var(--ink-amarillo)",
-	task: "var(--ink-cian)",
-	finance_account: "var(--ink-verde)",
-	finance_transaction: "var(--ink-verde)",
-};
-
+/**
+ * Tinta de un chip. Cada proyecto tiene una tinta fija en todas las vistas:
+ * un proyecto lleva la suya y una tarea, la de su proyecto. Lo demás (páginas,
+ * cuentas, transacciones) no tiene tinta: va en papel con contorno (`null`).
+ */
 export function chipInk(
 	type: string,
-	project?: { id: string; color?: string | null } | null,
-): string {
-	if (type === "project" && project) return inkFor(project).cssVar;
-	return TYPE_INK[type] ?? "var(--ink-naranja)";
+	project?: InkSource | null,
+): string | null {
+	if ((type === "project" || type === "task") && project)
+		return inkFor(project).cssVar;
+	return null;
 }
 
 /** Props para que el editor enfoque y maneje el chip como bloque. */
@@ -99,15 +97,15 @@ export function MentionChip({
 
 	const ink = chipInk(
 		target.type,
-		target.type === "project"
-			? { id: target.id, color: data.color ?? null }
-			: null,
+		data.projectId ? { id: data.projectId, color: data.color ?? null } : null,
 	);
 	const href = mentionHref(ws, {
 		...target,
 		projectId: data.projectId ?? null,
 	});
-	const style = { background: ink, color: ON_INK } as CSSProperties;
+	const style: CSSProperties | undefined = ink
+		? { background: ink, color: ON_INK }
+		: undefined;
 	const body = (
 		<>
 			<Icon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -121,7 +119,8 @@ export function MentionChip({
 		</>
 	);
 	const classes = cn(
-		"inline-flex max-w-full items-center gap-1.5 rounded-sm px-2 py-1 text-[14px] leading-tight font-extrabold no-underline",
+		"inline-flex max-w-full items-center gap-1.5 rounded-sm border px-2 py-1 text-[14px] leading-tight font-extrabold no-underline",
+		ink ? "border-transparent" : "border-paper-3 bg-transparent text-paper",
 		data.archived && "opacity-70",
 		className,
 	);

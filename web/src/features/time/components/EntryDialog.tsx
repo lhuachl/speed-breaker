@@ -365,7 +365,7 @@ export function EntryDialog({
 							onChange={(e) => setNote(e.target.value)}
 							rows={3}
 							maxLength={2000}
-							placeholder="Qué hiciste, para quién…"
+							placeholder="p. ej. qué hiciste, para quién…"
 							aria-invalid={Boolean(fieldError("note"))}
 							aria-describedby={`${id}-note-msg`}
 						/>

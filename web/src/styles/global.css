@@ -9,6 +9,8 @@
 @import "@fontsource/anton/latin-400.css";
 @import "@fontsource/anton/latin-ext-400.css";
 @import "@fontsource-variable/archivo/index.css";
+/* Solo los marcadores de posición van en cursiva: así un ejemplo nunca se lee como un valor. */
+@import "@fontsource-variable/archivo/wght-italic.css";
 
 :root {
 	color-scheme: dark;
@@ -188,10 +190,38 @@
 		font-variant-numeric: tabular-nums;
 	}
 
+	/*
+	 * Marcador de posición: un ejemplo («p. ej. 6,96»), nunca un valor. Papel
+	 * atenuado (5,6:1 sobre --ground, cumple 4,5:1) y en cursiva para que se
+	 * distinga del texto escrito, que va recto y en papel.
+	 */
 	input::placeholder,
 	textarea::placeholder {
 		color: var(--paper-4);
+		font-style: italic;
 		opacity: 1;
+	}
+
+	/* Fechas nativas: el icono del selector en papel (amarillo al pasar), no el gris del sistema. */
+	input::-webkit-calendar-picker-indicator {
+		cursor: pointer;
+		background-image: none;
+		background-color: var(--paper-3);
+		-webkit-mask:
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'%3E%3Crect x='3' y='5' width='18' height='16'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E")
+			center / 16px 16px no-repeat;
+		mask:
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='square'%3E%3Crect x='3' y='5' width='18' height='16'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4'/%3E%3C/svg%3E")
+			center / 16px 16px no-repeat;
+	}
+	input::-webkit-calendar-picker-indicator:hover,
+	input::-webkit-calendar-picker-indicator:focus-visible {
+		background-color: var(--ink-amarillo);
+	}
+	input[type="date"],
+	input[type="time"],
+	input[type="datetime-local"] {
+		color-scheme: dark;
 	}
 }
 
@@ -217,15 +247,91 @@
 }
 
 /*
+ * Aire sobre un titular de cartel: las tildes de las mayúsculas (PÁGINAS,
+ * CAFÉ) suben por encima de la caja con un leading < 1 y cruzarían la regla de
+ * la barra superior. Si el titular puede partirse, leading ≥ 0,9; si es texto
+ * del usuario (con tildes posibles en la segunda línea), 1,08: Anton sube la
+ * tilde casi una línea entera y tocaría la línea de arriba.
+ */
+@utility display-head {
+	padding-top: 0.12em;
+}
+
+/*
+ * Escala única de los titulares de sección (Proyectos, Tiempo, Páginas,
+ * Finanzas, Ajustes…): la de HOY, 132 px en escritorio y escalada en móvil.
+ * Incluye la voz de cartel, el aire para las tildes y un leading de 0,9 para
+ * que dos líneas no se monten. HOY conserva su leading de 0,82 (palabra fija,
+ * sin tildes ni cortes).
+ */
+@utility display-title {
+	font-family: var(--font-display);
+	font-weight: 400;
+	text-transform: uppercase;
+	letter-spacing: -0.01em;
+	line-height: 0.9;
+	padding-top: 0.12em;
+	/* En móvil, como mucho 72 px y nunca más ancho que la pantalla: PRESUPUESTOS
+	   o MOVIMIENTOS miden ~5,5 em y a 72 px se saldrían de 390 px. */
+	font-size: min(72px, 16.5vw);
+	@media (width >= 40rem) {
+		font-size: 104px;
+	}
+	@media (width >= 80rem) {
+		font-size: 132px;
+	}
+}
+
+/*
+ * Fila de pestañas que no cabe (móvil): se desplaza dentro de sí misma y un
+ * fundido fijo en el borde derecho avisa de que hay más. El fundido es el
+ * último hijo, pegado a la derecha; sin desbordamiento queda sobre el hueco
+ * final y no se ve.
+ */
+@utility scroll-row {
+	overflow-x: auto;
+	scrollbar-width: none;
+	overscroll-behavior-x: contain;
+	&::-webkit-scrollbar {
+		display: none;
+	}
+	&::after {
+		content: "";
+		position: sticky;
+		right: 0;
+		flex: 0 0 32px;
+		align-self: stretch;
+		/* Sin cubrir el último píxel: ahí puede ir la regla inferior de la fila. */
+		background:
+			linear-gradient(to right, transparent, var(--ground) 85%) top / 100%
+			calc(100% - 1px) no-repeat;
+		pointer-events: none;
+	}
+}
+
+/*
  * Tinta en franjas de corte duro sobre texto. Solo para la marca, las cifras
  * titulares y el temporizador (contrato de dirección). En cualquier otro
  * sitio se usa tinta plana.
  */
+/*
+ * El fondo solo pinta dentro de la caja; con leading < 1 la coma y los trazos
+ * bajo la línea base quedarían sin tinta («6.976.50»). Se alarga la caja por
+ * abajo (padding que compensa un margen negativo: el maquetado no cambia) y
+ * las franjas se colocan sobre la caja de contenido, como antes; lo que queda
+ * debajo sigue en la última tinta (naranja).
+ */
 @utility ink-bands {
-	background-image: var(--bands-figure);
+	background-image:
+		var(--bands-figure), linear-gradient(var(--ink-naranja), var(--ink-naranja));
+	background-origin: content-box, padding-box;
+	background-size: 100% 100%;
+	background-repeat: no-repeat;
 	-webkit-background-clip: text;
 	background-clip: text;
 	color: transparent;
+	padding-bottom: 0.2em;
+	margin-bottom: -0.2em;
 }
 
 @utility ink-bands-brand {
@@ -311,12 +417,43 @@
 	animation: well-sweep 1.4s linear infinite;
 }
 
+/* «En curso» de un aviso: una banda amarilla que barre en horizontal, no un spinner. */
+.ink-sweep-bar {
+	display: block;
+	width: 16px;
+	height: 4px;
+	background:
+		linear-gradient(
+			90deg,
+			var(--well) 0 40%,
+			var(--ink-amarillo) 40% 60%,
+			var(--well) 60%
+		)
+		0 0 / 200% 100%;
+	animation: well-sweep 1s linear infinite;
+}
+
+/*
+ * Foco sobre un bloque amarillo (navegación activa, pestaña activa, botón
+ * primario): el anillo amarillo de siempre no se vería. Anillo de papel por
+ * fuera y negro tinta por dentro. Fuera de las capas para ganar a las
+ * utilidades `focus-visible:outline-*` de cada componente.
+ */
+.bg-ink-amarillo:focus-visible,
+.bg-primary:focus-visible,
+[data-slot="tabs-trigger"][data-state="active"]:focus-visible {
+	outline: 2px solid var(--paper);
+	outline-offset: 2px;
+	box-shadow: inset 0 0 0 2px var(--ground);
+}
+
 @media (prefers-reduced-motion: reduce) {
 	[data-printing="true"] .timer-band,
 	.clock-pulse[data-pulse="true"]::after {
 		animation: none;
 	}
-	.skeleton-ink {
+	.skeleton-ink,
+	.ink-sweep-bar {
 		animation: none;
 	}
 	*,

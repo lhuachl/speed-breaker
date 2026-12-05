@@ -385,7 +385,7 @@ export function MovementForm({
 								value={values.amount}
 								onChange={(e) => set("amount")(e.target.value)}
 								inputMode="decimal"
-								placeholder="0,00"
+								placeholder="p. ej. 250,00"
 								autoComplete="off"
 								className="tabular h-11 text-lg font-semibold"
 							/>
@@ -533,10 +533,10 @@ const TAB_HINTS: Record<MovementTab, string> = {
 };
 
 const PLACEHOLDERS: Record<MovementTab, string> = {
-	ingreso: "Anticipo de diseño",
-	gasto: "Hosting anual",
-	transferencia: "Ahorro del mes",
-	cambio: "Cambio en casa de cambio",
+	ingreso: "p. ej. Anticipo de diseño",
+	gasto: "p. ej. Hosting anual",
+	transferencia: "p. ej. Ahorro del mes",
+	cambio: "p. ej. Dólares para el viaje",
 };
 
 function RateField({
@@ -578,7 +578,9 @@ function RateField({
 				value={value}
 				onChange={(e) => onChange(e.target.value)}
 				inputMode="decimal"
-				placeholder="6,96"
+				placeholder={
+					suggestion ? `p. ej. ${formatAmount(suggestion.rate)}` : "p. ej. 6,96"
+				}
 				autoComplete="off"
 				className="tabular h-11 text-lg font-semibold"
 			/>

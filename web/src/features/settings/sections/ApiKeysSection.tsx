@@ -352,7 +352,7 @@ function CreateApiKeyDialog({
 								onChange={(e) => setName(e.target.value)}
 								maxLength={80}
 								autoComplete="off"
-								placeholder="Script de facturación"
+								placeholder="p. ej. Script de facturación"
 								aria-invalid={Boolean(nameError)}
 								aria-describedby={`${id}-name-msg`}
 							/>

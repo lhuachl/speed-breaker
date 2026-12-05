@@ -133,7 +133,7 @@ export function AccountStep(props: StepProps) {
 					id={`${id}-name`}
 					value={name}
 					onChange={(e) => setName(e.target.value)}
-					placeholder="Banco principal"
+					placeholder="p. ej. Banco principal"
 					maxLength={120}
 					autoComplete="off"
 					aria-invalid={Boolean(field("name"))}
@@ -187,7 +187,7 @@ export function AccountStep(props: StepProps) {
 					value={balance}
 					onChange={(e) => setBalance(e.target.value)}
 					inputMode="decimal"
-					placeholder="0,00"
+					placeholder="p. ej. 1.500,00"
 					autoComplete="off"
 					className="tabular"
 					aria-invalid={Boolean(field("opening_balance"))}

@@ -91,7 +91,7 @@ export function AccountForm({
 					{...describedBy(`${id}-name`, fieldError("name"))}
 					value={name}
 					onChange={(e) => setName(e.target.value)}
-					placeholder="Banco Unión · caja de ahorro"
+					placeholder="p. ej. Banco Unión · caja de ahorro"
 					maxLength={120}
 					autoComplete="off"
 				/>
@@ -159,7 +159,7 @@ export function AccountForm({
 						value={openingBalance}
 						onChange={(e) => setOpeningBalance(e.target.value)}
 						inputMode="decimal"
-						placeholder="0,00"
+						placeholder="p. ej. 1.500,00"
 						autoComplete="off"
 						className="tabular"
 					/>

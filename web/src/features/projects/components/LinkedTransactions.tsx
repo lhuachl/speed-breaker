@@ -27,6 +27,7 @@ import { isApiError } from "@/lib/api/client";
 import { describeError } from "@/lib/errors";
 import { decimalsOf, formatAmount, parseMoney } from "@/lib/money";
 import { addDays, startOfLocalDay } from "@/lib/time";
+import { localizeDescription, transactionTitle } from "@/lib/transactions";
 import { cn } from "@/lib/utils";
 import {
 	type Transaction,
@@ -185,7 +186,9 @@ export function LinkedTransactions({
 							return (
 								<tr key={tx.id} className="border-b border-rule-soft">
 									<td className="py-3 pr-2 font-semibold">
-										<span className={cn(reversed && struck)}>{tx.title}</span>
+										<span className={cn(reversed && struck)}>
+											{localizeDescription(tx.kind, tx.title) ?? tx.title}
+										</span>
 										{reversed ? (
 											<span className="ml-2 inline-block text-[11px] font-extrabold tracking-[0.08em] text-ink-fucsia uppercase">
 												Revertida
@@ -456,7 +459,7 @@ function LinkTransactionDialog({
 								>
 									<div className="flex min-w-0 flex-1 flex-col">
 										<span className="truncate font-semibold">
-											{tx.description || KIND_LABEL[tx.kind] || tx.kind}
+											{transactionTitle(tx, (kind) => KIND_LABEL[kind] ?? kind)}
 										</span>
 										<span className="text-[12px] text-paper-4">
 											{KIND_LABEL[tx.kind] ?? tx.kind} ·{" "}
@@ -482,8 +485,8 @@ function LinkTransactionDialog({
 										onClick={() => choose(tx)}
 										aria-label={
 											already
-												? `«${tx.description ?? tx.kind}» ya está vinculada`
-												: `Vincular «${tx.description ?? KIND_LABEL[tx.kind]}»`
+												? `«${transactionTitle(tx, (kind) => KIND_LABEL[kind] ?? kind)}» ya está vinculada`
+												: `Vincular «${transactionTitle(tx, (kind) => KIND_LABEL[kind] ?? kind)}»`
 										}
 									>
 										{already ? "Vinculada" : "Vincular"}

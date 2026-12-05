@@ -44,21 +44,22 @@ export function WorkspaceSwitcher({ ws }: { ws: string }) {
 				<DropdownMenuTrigger asChild>
 					<button
 						type="button"
-						className="flex w-full items-center justify-between gap-2 border border-rule px-3 py-2.5 text-left font-semibold text-paper hover:border-field focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-amarillo"
+						className="flex w-full items-center justify-between gap-2 border border-rule px-3 py-2 text-left font-semibold text-paper hover:border-field focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-amarillo"
 						aria-label={`Workspace: ${current?.name ?? "desconocido"}. Cambiar de workspace`}
 					>
-						<span className="min-w-0 truncate">
-							{current?.name ?? "Workspace"}
-						</span>
-						<span className="flex shrink-0 items-center gap-1.5">
-							<span className="text-[11px] font-bold tracking-[0.08em] text-ink-verde uppercase">
+						{/* El nombre ocupa todo el ancho (hasta dos líneas); el rol va debajo. */}
+						<span className="flex min-w-0 flex-col gap-0.5">
+							<span className="line-clamp-2 leading-snug break-words">
+								{current?.name ?? "Workspace"}
+							</span>
+							<span className="text-[11px] leading-tight font-bold tracking-[0.08em] text-ink-verde uppercase">
 								{roleLabel(current?.role)}
 							</span>
-							<ChevronsUpDownIcon
-								aria-hidden="true"
-								className="size-3.5 text-paper-4"
-							/>
 						</span>
+						<ChevronsUpDownIcon
+							aria-hidden="true"
+							className="size-3.5 shrink-0 text-paper-4"
+						/>
 					</button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent

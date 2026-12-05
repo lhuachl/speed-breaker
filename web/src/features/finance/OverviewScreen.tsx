@@ -38,9 +38,7 @@ function Overview({ ws, timeZone, writable }: { ws: string } & FinanceContext) {
 
 	const headline = (
 		<div className="flex flex-wrap items-end gap-x-5 gap-y-2">
-			<h1 className="display text-[72px] leading-[0.82] tracking-[-0.01em] sm:text-[104px] xl:text-[132px]">
-				Finanzas
-			</h1>
+			<h1 className="display-title">Finanzas</h1>
 			{mounted ? (
 				<p className="flex flex-col pb-1 text-[13px] leading-snug">
 					<span className="font-semibold text-paper">

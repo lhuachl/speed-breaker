@@ -110,7 +110,7 @@ export function ProjectStep(props: StepProps) {
 					id={`${id}-name`}
 					value={name}
 					onChange={(e) => setName(e.target.value)}
-					placeholder="Cliente · encargo"
+					placeholder="p. ej. Cliente · encargo"
 					maxLength={200}
 					autoComplete="off"
 					aria-invalid={Boolean(field("name"))}
@@ -126,7 +126,7 @@ export function ProjectStep(props: StepProps) {
 						value={amount}
 						onChange={(e) => setAmount(e.target.value)}
 						inputMode="decimal"
-						placeholder="45,50"
+						placeholder="p. ej. 45,50"
 						autoComplete="off"
 						className="tabular"
 						aria-invalid={Boolean(field("hourly_rate.amount"))}

@@ -9,7 +9,8 @@ import { decimalsOf, formatAmount, parseMoney, signOf } from "@/lib/money";
 import { qk } from "@/lib/query";
 import { routes } from "@/lib/routes";
 import { addDays } from "@/lib/time";
-import { cn } from "@/lib/utils";
+import { localizeDescription } from "@/lib/transactions";
+import { bindSeparators, cn } from "@/lib/utils";
 
 interface ProjectYieldProps {
 	ws: string;
@@ -86,7 +87,7 @@ export function ProjectYield({
 			>
 				<ProjectInk project={project} className="size-4" />
 				<span className="line-clamp-2 min-w-0 pt-1 leading-[1.12] break-words">
-					{project.name} rinde
+					{bindSeparators(project.name)} rinde
 				</span>
 			</h2>
 			<p className="sr-only">{REASONS[reason]}.</p>
@@ -168,7 +169,7 @@ export function ProjectYield({
 												"text-paper-4 line-through decoration-ink-fucsia decoration-2",
 										)}
 									>
-										{tx.title}
+										{localizeDescription(tx.kind, tx.title) ?? tx.title}
 										{reversed ? (
 											<span className="sr-only"> (revertida)</span>
 										) : null}

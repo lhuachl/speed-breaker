@@ -103,7 +103,7 @@ export function ReverseDialog({
 						value={note}
 						onChange={(e) => setNote(e.target.value)}
 						maxLength={2000}
-						placeholder="Importe duplicado, cuenta equivocada…"
+						placeholder="p. ej. importe duplicado, cuenta equivocada…"
 					/>
 				</div>
 				<FormError error={error} />

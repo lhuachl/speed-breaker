@@ -153,9 +153,7 @@ export function TimeScreen({ ws }: { ws: string }) {
 		<div className="flex flex-col gap-7 p-4 sm:p-7">
 			<header className="grid gap-6 xl:grid-cols-[1.25fr_1fr] xl:items-end">
 				<div className="flex flex-wrap items-end gap-x-6 gap-y-2">
-					<h1 className="display text-[64px] leading-[0.82] sm:text-[104px] xl:text-[132px]">
-						Tiempo
-					</h1>
+					<h1 className="display-title">Tiempo</h1>
 					{summary.data ? (
 						<p className="mb-1 flex flex-col">
 							<span
@@ -182,6 +180,7 @@ export function TimeScreen({ ws }: { ws: string }) {
 							ws={ws}
 							projects={projects.data ?? []}
 							projectsById={projectsById}
+							timeZone={access.timeZone}
 						/>
 					</div>
 				) : access.workspace ? (

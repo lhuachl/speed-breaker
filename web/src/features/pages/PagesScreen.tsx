@@ -93,9 +93,7 @@ export function PagesScreen({ ws }: { ws: string }) {
 	return (
 		<div className="flex flex-col gap-8 p-4 sm:p-7">
 			<div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-				<h1 className="display text-[72px] leading-[0.82] sm:text-[104px] xl:text-[132px]">
-					Páginas
-				</h1>
+				<h1 className="display-title">Páginas</h1>
 				<div className="flex flex-wrap items-center gap-2">
 					<Button variant="outline" asChild>
 						<a href={routes.search(ws)}>
