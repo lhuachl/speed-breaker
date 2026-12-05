@@ -1,0 +1,607 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-04T00:00:00Z",
+  "title": "Design System: Speed-Breaker",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Ink Black",
+        "canonical": "oklch(15.2% 0.009 285.3)",
+        "cssVar": "--ground",
+        "contrastOnGround": 1.0,
+        "tonalRamp": [
+          "#0b0b0d",
+          "#242427",
+          "#3f3f43",
+          "#5d5d62",
+          "#7c7d82",
+          "#9e9ea3",
+          "#c3c3c8",
+          "#eeeef2"
+        ]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Rail Black",
+        "canonical": "oklch(0.0% 0.000 0.0)",
+        "cssVar": "--rail",
+        "contrastOnGround": 1.07,
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#404040",
+          "#5d5d5d",
+          "#7d7d7d",
+          "#9e9e9e",
+          "#c4c4c4",
+          "#eeeeee"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised Black",
+        "canonical": "oklch(19.9% 0.012 285.3)",
+        "cssVar": "--raised",
+        "contrastOnGround": 1.08,
+        "tonalRamp": [
+          "#0b0b0e",
+          "#232428",
+          "#3f3f45",
+          "#5d5d63",
+          "#7c7c84",
+          "#9d9ea5",
+          "#c3c3ca",
+          "#eeeef4"
+        ]
+      },
+      "well": {
+        "role": "neutral",
+        "displayName": "Well Black",
+        "canonical": "oklch(26.4% 0.015 285.3)",
+        "cssVar": "--well",
+        "contrastOnGround": 1.28,
+        "tonalRamp": [
+          "#0b0b0f",
+          "#232329",
+          "#3f3f46",
+          "#5d5d65",
+          "#7c7c86",
+          "#9d9da7",
+          "#c3c3cb",
+          "#eeeef5"
+        ]
+      },
+      "hover-wash": {
+        "role": "neutral",
+        "displayName": "Hover Wash",
+        "canonical": "oklch(23.0% 0.015 285.1)",
+        "cssVar": "--accent",
+        "contrastOnGround": 1.16,
+        "tonalRamp": [
+          "#0b0b0f",
+          "#232329",
+          "#3f3f46",
+          "#5d5d65",
+          "#7c7c86",
+          "#9d9da7",
+          "#c3c3cc",
+          "#edeef5"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Bone Paper",
+        "canonical": "oklch(95.9% 0.010 87.5)",
+        "cssVar": "--paper",
+        "contrastOnGround": 17.42,
+        "tonalRamp": [
+          "#0c0b09",
+          "#252420",
+          "#41403b",
+          "#605d58",
+          "#807d77",
+          "#a19e98",
+          "#c6c4bf",
+          "#f0eeea"
+        ]
+      },
+      "paper-2": {
+        "role": "neutral",
+        "displayName": "Paper 2",
+        "canonical": "oklch(87.1% 0.012 84.6)",
+        "cssVar": "--paper-2",
+        "contrastOnGround": 13.29,
+        "tonalRamp": [
+          "#0c0b08",
+          "#262420",
+          "#423f3a",
+          "#605d57",
+          "#807d76",
+          "#a19e97",
+          "#c7c4be",
+          "#f1eee9"
+        ]
+      },
+      "paper-3": {
+        "role": "neutral",
+        "displayName": "Paper 3",
+        "canonical": "oklch(77.4% 0.011 81.8)",
+        "cssVar": "--paper-3",
+        "contrastOnGround": 9.62,
+        "tonalRamp": [
+          "#0c0b08",
+          "#262420",
+          "#423f3b",
+          "#605d58",
+          "#807d76",
+          "#a19e98",
+          "#c7c4be",
+          "#f1eee9"
+        ]
+      },
+      "paper-4": {
+        "role": "neutral",
+        "displayName": "Paper 4",
+        "canonical": "oklch(63.5% 0.010 78.3)",
+        "cssVar": "--paper-4",
+        "contrastOnGround": 5.72,
+        "tonalRamp": [
+          "#0c0b09",
+          "#262420",
+          "#423f3b",
+          "#605d58",
+          "#807d77",
+          "#a19e98",
+          "#c7c4bf",
+          "#f1eeea"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "oklch(28.9% 0.016 285.3)",
+        "cssVar": "--rule",
+        "contrastOnGround": 1.38,
+        "tonalRamp": [
+          "#0b0b0f",
+          "#232329",
+          "#3f3f46",
+          "#5c5d66",
+          "#7c7c87",
+          "#9d9da7",
+          "#c3c3cc",
+          "#edeef6"
+        ]
+      },
+      "rule-soft": {
+        "role": "neutral",
+        "displayName": "Soft Rule",
+        "canonical": "oklch(23.8% 0.013 285.3)",
+        "cssVar": "--rule-soft",
+        "contrastOnGround": 1.19,
+        "tonalRamp": [
+          "#0b0b0e",
+          "#232328",
+          "#3f3f45",
+          "#5d5d64",
+          "#7c7c85",
+          "#9d9da6",
+          "#c3c3cb",
+          "#eeeef4"
+        ]
+      },
+      "field": {
+        "role": "neutral",
+        "displayName": "Field",
+        "canonical": "oklch(53.1% 0.015 305.8)",
+        "cssVar": "--field",
+        "contrastOnGround": 3.72,
+        "tonalRamp": [
+          "#0c0a0e",
+          "#252328",
+          "#413e45",
+          "#5f5c64",
+          "#7f7b84",
+          "#a09ca5",
+          "#c6c2ca",
+          "#f0edf4"
+        ]
+      },
+      "ink-amarillo": {
+        "role": "primary",
+        "displayName": "Press Yellow",
+        "canonical": "oklch(91.7% 0.192 101.4)",
+        "cssVar": "--ink-amarillo",
+        "contrastOnGround": 15.5,
+        "tonalRamp": [
+          "#0e0b00",
+          "#2a2400",
+          "#494000",
+          "#6a5f05",
+          "#8d7f06",
+          "#b2a00a",
+          "#d9c741",
+          "#fff291"
+        ]
+      },
+      "ink-fucsia": {
+        "role": "secondary",
+        "displayName": "Chicha Fuchsia",
+        "canonical": "oklch(66.5% 0.248 358.1)",
+        "cssVar": "--ink-fucsia",
+        "contrastOnGround": 5.67,
+        "tonalRamp": [
+          "#1d000b",
+          "#480024",
+          "#77003f",
+          "#aa035d",
+          "#e0037c",
+          "#fe579e",
+          "#ffa5c4",
+          "#ffe7ee"
+        ]
+      },
+      "ink-verde": {
+        "role": "tertiary",
+        "displayName": "Signal Green",
+        "canonical": "oklch(81.0% 0.214 151.8)",
+        "cssVar": "--ink-verde",
+        "contrastOnGround": 11.77,
+        "tonalRamp": [
+          "#001004",
+          "#012d12",
+          "#024e24",
+          "#017137",
+          "#00964b",
+          "#02bd60",
+          "#61e28c",
+          "#c7ffd4"
+        ]
+      },
+      "ink-naranja": {
+        "role": "tertiary",
+        "displayName": "Kiln Orange",
+        "canonical": "oklch(72.3% 0.190 50.5)",
+        "cssVar": "--ink-naranja",
+        "contrastOnGround": 7.52,
+        "tonalRamp": [
+          "#180600",
+          "#3d1801",
+          "#662d01",
+          "#934402",
+          "#c25c03",
+          "#ef7923",
+          "#ffaf81",
+          "#ffeadf"
+        ]
+      },
+      "ink-cian": {
+        "role": "tertiary",
+        "displayName": "Cold Cyan",
+        "canonical": "oklch(76.2% 0.152 230.0)",
+        "cssVar": "--ink-cian",
+        "contrastOnGround": 9.5,
+        "tonalRamp": [
+          "#000d15",
+          "#022838",
+          "#02465f",
+          "#006789",
+          "#0689b5",
+          "#12ade2",
+          "#6fd2ff",
+          "#dcf3fe"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display figure",
+        "purpose": "Headline figures at poster scale, banded ink. 120px base, 160px at 640px, 200px at 1280px. Uppercase, tabular.",
+        "responsive": {
+          "base": "120px",
+          "sm": "160px",
+          "xl": "200px"
+        }
+      },
+      "headline": {
+        "displayName": "Section headline",
+        "purpose": "One section title per screen (display-title utility). Uppercase, 0.12em top padding.",
+        "responsive": {
+          "base": "min(72px, 16.5vw)",
+          "sm": "104px",
+          "xl": "132px"
+        }
+      },
+      "title": {
+        "displayName": "Panel title",
+        "purpose": "Anton panel titles (LA SEMANA, <Proyecto> rinde). 40px on larger panels; 1.12 leading when user text wraps."
+      },
+      "clock": {
+        "displayName": "Clock",
+        "purpose": "Running timer only. 24px docked on mobile, 22px idle placeholder."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "All interface text; 600 for emphasis; 13px for lists and secondary rows."
+      },
+      "body-long": {
+        "displayName": "Body long",
+        "purpose": "Page-editor blocks; ~60ch measure."
+      },
+      "label": {
+        "displayName": "Label caps",
+        "purpose": "Uppercase paper-4: table headers, rail section labels, metric terms, captions. Never an eyebrow above a headline."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Uppercase extra-bold on every button except the link variant."
+      },
+      "tag": {
+        "displayName": "Project tag",
+        "purpose": "Project name on its ink block."
+      }
+    },
+    "shadows": [
+      {
+        "name": "focus-on-yellow",
+        "value": "inset 0 0 0 2px var(--ground)",
+        "purpose": "Paired with outline: 2px solid var(--paper), offset 2px: keyboard focus on yellow blocks (primary button, active nav item, active tab). The only box-shadow in the system; there are no ambient shadows."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-ink",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Exponential ease-out for every ink sweep (--ease-ink)."
+      },
+      {
+        "name": "sweep-total",
+        "value": "420ms",
+        "purpose": "Timer print: the third band lands at ~420ms (--sweep-ms)."
+      },
+      {
+        "name": "sweep-band",
+        "value": "260ms",
+        "purpose": "Each timer band's clip-path sweep, left to right."
+      },
+      {
+        "name": "sweep-stagger",
+        "value": "80ms",
+        "purpose": "Delay between timer bands (0, 80, 160ms)."
+      },
+      {
+        "name": "clock-pulse",
+        "value": "700ms",
+        "purpose": "Fucsia pass over the clock once per minute (sweep in, sweep out)."
+      },
+      {
+        "name": "control-color",
+        "value": "150ms",
+        "purpose": "Color/border transitions on buttons, tabs, switch."
+      },
+      {
+        "name": "sheet",
+        "value": "200ms in / 150ms out",
+        "purpose": "Side sheets slide horizontally."
+      },
+      {
+        "name": "skeleton-sweep",
+        "value": "1.4s linear infinite",
+        "purpose": "Hard-edged band crossing a well-colored skeleton; no spinners."
+      },
+      {
+        "name": "progress-sweep",
+        "value": "1s linear infinite",
+        "purpose": "16x4px yellow band in loading toasts."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "animations none; transitions 0ms",
+        "purpose": "prefers-reduced-motion removes every sweep, the clock pulse and all transitions."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px",
+        "purpose": "Timer strip moves from the bottom dock into the top bar; gutters 16→28px; headline 104px."
+      },
+      {
+        "name": "md",
+        "value": "768px",
+        "purpose": "Extra table columns; input text 16→14px."
+      },
+      {
+        "name": "lg",
+        "value": "1024px",
+        "purpose": "232px rail appears; below it the rail is a 280px left sheet."
+      },
+      {
+        "name": "xl",
+        "value": "1280px",
+        "purpose": "Poster scale tops out (132px headline, 200px figure); Hoy splits 1.25fr / 1fr."
+      }
+    ],
+    "layout": {
+      "rail": "232px",
+      "topBar": "64px",
+      "mobileTimerDock": "48px",
+      "mobileRailSheet": "280px",
+      "dialogMax": "32rem",
+      "sheetMax": "28rem (520px for transactions)",
+      "authForm": "420px",
+      "proseMeasure": "60ch"
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Solid yellow block with ink-black uppercase text; the screen's main action. Hover fills with bone paper; focus is a paper ring with an ink inset.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Crear proyecto</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:8px 16px;border:0;border-radius:2px;font-family:'Archivo Variable',Archivo,ui-sans-serif,system-ui,sans-serif;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;cursor:pointer;transition:background-color 150ms,color 150ms,border-color 150ms}.ds-btn svg{width:16px;height:16px;flex-shrink:0}.ds-btn-primary{background:var(--ink-amarillo,#ffe600);color:var(--ground,#0b0b0f)}.ds-btn-primary:hover{background:var(--paper,#f4f1ea)}.ds-btn-primary:focus-visible{outline:2px solid var(--paper,#f4f1ea);outline-offset:2px;box-shadow:inset 0 0 0 2px var(--ground,#0b0b0f)}.ds-btn:disabled{opacity:.5;pointer-events:none}"
+    },
+    {
+      "name": "Outline and Destructive Buttons",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Outline: field-grey 1px border, paper text, hover wash. Destructive: solid fucsia block.",
+      "html": "<div class=\"ds-row\"><button class=\"ds-btn-outline\">Cancelar</button><button class=\"ds-btn-destructive\">Revertir</button></div>",
+      "css": ".ds-btn-outline{display:inline-flex;align-items:center;gap:8px;height:36px;padding:8px 16px;border:1px solid var(--field,#6e6a73);border-radius:2px;background:transparent;color:var(--paper,#f4f1ea);font-family:'Archivo Variable',Archivo,ui-sans-serif,system-ui,sans-serif;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;transition:background-color 150ms,border-color 150ms}.ds-btn-outline:hover{border-color:var(--paper,#f4f1ea);background:#1c1c24}.ds-btn-outline:focus-visible{outline:2px solid var(--ink-amarillo,#ffe600);outline-offset:2px}.ds-btn-destructive{display:inline-flex;align-items:center;height:36px;padding:8px 16px;border:0;border-radius:2px;background:var(--ink-fucsia,#ff2e93);color:var(--ground,#0b0b0f);font-family:'Archivo Variable',Archivo,ui-sans-serif,system-ui,sans-serif;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;transition:background-color 150ms}.ds-btn-destructive:hover{background:var(--paper,#f4f1ea)}.ds-btn-destructive:focus-visible{outline:2px solid var(--ink-amarillo,#ffe600);outline-offset:2px}.ds-row{display:flex;gap:12px;align-items:center}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Transparent field with a 3:1 field border, italic paper-4 placeholder, yellow caret and yellow focus ring; fucsia border when invalid.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-label\">Tarifa por hora</span><input class=\"ds-input\" placeholder=\"p. ej. 45,00\" /></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:6px;max-width:320px;font-family:'Archivo Variable',Archivo,ui-sans-serif,system-ui,sans-serif}.ds-label{font-size:14px;font-weight:600;color:var(--paper,#f4f1ea)}.ds-input{height:36px;padding:4px 12px;border:1px solid var(--field,#6e6a73);border-radius:2px;background:transparent;color:var(--paper,#f4f1ea);font:inherit;font-size:14px;caret-color:var(--ink-amarillo,#ffe600);outline:none}.ds-input::placeholder{color:var(--paper-4,#8e8a84);font-style:italic;opacity:1}.ds-input:focus-visible{outline:2px solid var(--ink-amarillo,#ffe600);outline-offset:2px}.ds-input[aria-invalid=true]{border-color:var(--ink-fucsia,#ff2e93)}"
+    },
+    {
+      "name": "Rail Navigation",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "232px black rail: banded brand, sections with the active one as a solid yellow block.",
+      "html": "<nav class=\"ds-rail\"><a class=\"ds-brand\" href=\"#\">Speed<br>Breaker</a><ul class=\"ds-nav\"><li><a href=\"#\" aria-current=\"page\">Hoy</a></li><li><a href=\"#\">Proyectos <small>4</small></a></li><li><a href=\"#\">Tiempo</a></li><li><a href=\"#\">Páginas</a></li><li><a href=\"#\">Finanzas</a></li><li><a href=\"#\">Ajustes</a></li></ul></nav>",
+      "css": ".ds-rail{width:232px;padding:20px 16px;background:var(--rail,#000);display:flex;flex-direction:column;gap:22px;font-family:'Archivo Variable',Archivo,ui-sans-serif,system-ui,sans-serif;font-size:14px}.ds-brand{font-family:Anton,'Archivo Variable',sans-serif;font-size:34px;line-height:.9;text-transform:uppercase;letter-spacing:.005em;width:fit-content;background-image:linear-gradient(180deg,var(--ink-fucsia,#ff2e93) 0 33%,var(--ink-naranja,#ff7a00) 33% 66%,var(--ink-amarillo,#ffe600) 66%);-webkit-background-clip:text;background-clip:text;color:transparent;text-decoration:none}.ds-nav{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}.ds-nav a{display:flex;justify-content:space-between;padding:9px 12px;font-weight:600;color:var(--paper-3,#b9b5ae);text-decoration:none}.ds-nav a:hover{background:#121217;color:var(--paper,#f4f1ea)}.ds-nav a[aria-current=page]{background:var(--ink-amarillo,#ffe600);color:var(--ground,#0b0b0f)}.ds-nav a:focus-visible{outline:2px solid var(--ink-amarillo,#ffe600);outline-offset:2px}.ds-nav a[aria-current=page]:focus-visible{outline-color:var(--paper,#f4f1ea);box-shadow:inset 0 0 0 2px var(--ground,#0b0b0f)}.ds-nav small{font-size:11px;font-variant-numeric:tabular-nums}"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "refersTo": "tab-active",
+      "description": "Tab row on a 1px rule; the active tab is a yellow block like the rail.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">Tareas</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">Rentabilidad</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">Páginas</button></div>",
+      "css": ".ds-tabs{display:flex;gap:4px;border-bottom:1px solid var(--rule,#2a2a33);font-family:'Archivo Variable',Archivo,ui-sans-serif,system-ui,sans-serif}.ds-tab{height:40px;padding:0 12px;border:0;background:transparent;color:var(--paper-3,#b9b5ae);font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:color 150ms}.ds-tab:hover{color:var(--paper,#f4f1ea)}.ds-tab[aria-selected=true]{background:var(--ink-amarillo,#ffe600);color:var(--ground,#0b0b0f)}.ds-tab:focus-visible{outline:2px solid var(--ink-amarillo,#ffe600);outline-offset:-2px}.ds-tab[aria-selected=true]:focus-visible{outline:2px solid var(--paper,#f4f1ea);outline-offset:2px;box-shadow:inset 0 0 0 2px var(--ground,#0b0b0f)}"
+    },
+    {
+      "name": "Project Ink (tag and swatch)",
+      "kind": "chip",
+      "refersTo": "project-tag",
+      "description": "A project's fixed ink: its name in ink-black on the ink block, or a 14px square swatch.",
+      "html": "<div class=\"ds-tags\"><span class=\"ds-tag ds-ink-fucsia\">Café Tunari · web</span><span class=\"ds-tag ds-ink-cian\">Ferretería Illimani · API</span><span class=\"ds-tag ds-ink-verde\">Colegio San Andrés</span><span class=\"ds-swatch ds-ink-naranja\"></span><span class=\"ds-swatch ds-ink-amarillo\"></span></div>",
+      "css": ".ds-tags{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-family:'Archivo Variable',Archivo,ui-sans-serif,system-ui,sans-serif}.ds-tag{display:inline-block;padding:2px 7px;font-size:11px;font-weight:800;line-height:1.25;color:var(--ground,#0b0b0f)}.ds-swatch{display:inline-block;width:14px;height:14px}.ds-ink-fucsia{background:var(--ink-fucsia,#ff2e93)}.ds-ink-cian{background:var(--ink-cian,#00c2ff)}.ds-ink-verde{background:var(--ink-verde,#00e676)}.ds-ink-naranja{background:var(--ink-naranja,#ff7a00)}.ds-ink-amarillo{background:var(--ink-amarillo,#ffe600)}"
+    },
+    {
+      "name": "State Marks",
+      "kind": "custom",
+      "refersTo": "state-mark",
+      "description": "State as a 14px mark in a fixed cell: pending hollow, in progress half yellow, done filled green, struck with a fucsia bar; reversed amounts struck through in fucsia.",
+      "html": "<div class=\"ds-marks\"><span class=\"ds-cell\"><span class=\"ds-mark\"></span>Pendiente</span><span class=\"ds-cell\"><span class=\"ds-mark ds-mark-progress\"></span>En curso</span><span class=\"ds-cell\"><span class=\"ds-mark ds-mark-done\"></span>Hecha</span><span class=\"ds-cell\"><span class=\"ds-mark ds-mark-struck\"></span>Cancelada</span><span class=\"ds-reversed\">−120,00</span></div>",
+      "css": ".ds-marks{display:flex;gap:20px;align-items:center;font-family:'Archivo Variable',Archivo,ui-sans-serif,system-ui,sans-serif;font-size:13px;color:var(--paper-3,#b9b5ae)}.ds-marks span.ds-cell{display:inline-flex;align-items:center;gap:8px}.ds-mark{position:relative;display:inline-block;width:14px;height:14px;box-sizing:border-box;border:2px solid var(--paper,#f4f1ea)}.ds-mark-progress{border-color:var(--ink-amarillo,#ffe600);background:linear-gradient(90deg,var(--ink-amarillo,#ffe600) 0 50%,transparent 50%)}.ds-mark-done{border-color:var(--ink-verde,#00e676);background:var(--ink-verde,#00e676)}.ds-mark-struck{border-color:var(--paper-4,#8e8a84)}.ds-mark-struck::after{content:'';position:absolute;top:50%;left:-3px;width:calc(100% + 6px);height:2px;background:var(--ink-fucsia,#ff2e93);transform:translateY(-50%) rotate(-45deg)}.ds-reversed{color:var(--paper-4,#8e8a84);text-decoration:line-through 2px var(--ink-fucsia,#ff2e93);font-variant-numeric:tabular-nums}"
+    },
+    {
+      "name": "Timer Strip",
+      "kind": "custom",
+      "refersTo": "timer-strip",
+      "description": "Signature primary action: three ink blocks that print left to right in ~420ms, project · task, Anton clock and the ink Stop button.",
+      "html": "<section class=\"ds-timer\" aria-label=\"Temporizador en marcha\"><span class=\"ds-timer-bands\" aria-hidden=\"true\"><span class=\"ds-band\"></span><span class=\"ds-band\"></span><span class=\"ds-band\"></span></span><span class=\"ds-timer-title\">Café Tunari · web · Maquetar checkout</span><time class=\"ds-clock\">00:42:07</time><button class=\"ds-btn-ink\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"5\" y=\"5\" width=\"14\" height=\"14\"/></svg>Detener</button></section>",
+      "css": "@keyframes ds-ink-sweep{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}.ds-timer{position:relative;isolation:isolate;display:flex;align-items:center;gap:14px;height:48px;max-width:560px;box-sizing:border-box;padding:8px 10px 8px 16px;color:var(--ground,#0b0b0f);font-family:'Archivo Variable',Archivo,ui-sans-serif,system-ui,sans-serif;font-size:14px}.ds-timer-bands{position:absolute;inset:0;z-index:-1;display:flex}.ds-band{height:100%;animation:ds-ink-sweep 260ms cubic-bezier(.16,1,.3,1) both}.ds-band:nth-child(1){width:30%;background:var(--ink-fucsia,#ff2e93)}.ds-band:nth-child(2){width:32%;background:var(--ink-naranja,#ff7a00);animation-delay:80ms}.ds-band:nth-child(3){flex:1;background:var(--ink-amarillo,#ffe600);animation-delay:160ms}.ds-timer-title{flex:1;min-width:0;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ds-clock{font-family:Anton,'Archivo Variable',sans-serif;font-size:28px;line-height:.86;letter-spacing:.02em;font-variant-numeric:tabular-nums}.ds-btn-ink{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:0;border-radius:2px;background:var(--ground,#0b0b0f);color:var(--ink-amarillo,#ffe600);font:inherit;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;transition:background-color 150ms,color 150ms}.ds-btn-ink svg{width:16px;height:16px;fill:currentColor}.ds-btn-ink:hover{background:#000;color:var(--paper,#f4f1ea)}.ds-btn-ink:focus-visible{outline:2px solid var(--ground,#0b0b0f);outline-offset:2px}@media (prefers-reduced-motion:reduce){.ds-band{animation:none}}"
+    },
+    {
+      "name": "Banded Figure",
+      "kind": "custom",
+      "refersTo": "display",
+      "description": "HOY in paper and the day's hours in hard-cut cian/verde/amarillo/naranja bands at poster scale.",
+      "html": "<div><div class=\"ds-figure-wrap\"><h1 class=\"ds-hoy\">Hoy</h1><p class=\"ds-date\"><b>Viernes 4 de diciembre</b><span>America/La Paz</span></p></div><p class=\"ds-figure\">5:42</p></div>",
+      "css": ".ds-figure-wrap{display:flex;align-items:flex-end;gap:20px;font-family:'Archivo Variable',Archivo,ui-sans-serif,system-ui,sans-serif}.ds-hoy{margin:0;font-family:Anton,'Archivo Variable',sans-serif;font-size:104px;line-height:.82;letter-spacing:-.01em;text-transform:uppercase;color:var(--paper,#f4f1ea)}.ds-figure{margin:0;font-family:Anton,'Archivo Variable',sans-serif;font-size:160px;line-height:.8;letter-spacing:.005em;font-variant-numeric:tabular-nums;width:fit-content;background-image:linear-gradient(180deg,var(--ink-cian,#00c2ff) 0 25%,var(--ink-verde,#00e676) 25% 50%,var(--ink-amarillo,#ffe600) 50% 75%,var(--ink-naranja,#ff7a00) 75%),linear-gradient(var(--ink-naranja,#ff7a00),var(--ink-naranja,#ff7a00));background-origin:content-box,padding-box;background-size:100% 100%;background-repeat:no-repeat;-webkit-background-clip:text;background-clip:text;color:transparent;padding-bottom:.2em;margin-bottom:-.2em}.ds-date{display:flex;flex-direction:column;font-size:13px;line-height:1.35;padding-bottom:4px}.ds-date b{font-weight:600;color:var(--paper,#f4f1ea)}.ds-date span{color:var(--paper-4,#8e8a84)}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Square panel drawn by a 1px rule on the ground, 18px padding, Anton title, swatch legend with tabular totals.",
+      "html": "<section class=\"ds-panel\"><h3>La semana</h3><ul><li><i style=\"background:var(--ink-cian,#00c2ff)\"></i><span>Ferretería Illimani · API</span><em>13 h</em></li><li><i style=\"background:var(--ink-fucsia,#ff2e93)\"></i><span>Café Tunari · web</span><em>10 h 2 min</em></li><li><i style=\"background:var(--ink-verde,#00e676)\"></i><span>Colegio San Andrés</span><em>4 h 10 min</em></li></ul><p class=\"ds-caps\">30 h 17 min esta semana</p></section>",
+      "css": ".ds-panel{max-width:360px;border:1px solid var(--rule,#2a2a33);padding:18px;background:var(--ground,#0b0b0f);font-family:'Archivo Variable',Archivo,ui-sans-serif,system-ui,sans-serif;font-size:13px;color:var(--paper-2,#d8d4cc)}.ds-panel h3{margin:0 0 12px;font-family:Anton,'Archivo Variable',sans-serif;font-weight:400;font-size:30px;line-height:1;text-transform:uppercase;color:var(--paper,#f4f1ea)}.ds-panel ul{list-style:none;margin:0;padding:12px 0 0;border-top:1px solid var(--rule,#2a2a33);display:flex;flex-direction:column;gap:6px}.ds-panel li{display:flex;align-items:center;gap:10px}.ds-panel li i{width:14px;height:14px;display:inline-block}.ds-panel li span{flex:1}.ds-panel li em{font-style:normal;font-variant-numeric:tabular-nums;color:var(--paper-3,#b9b5ae)}.ds-caps{margin-top:12px;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--paper-4,#8e8a84)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Afiche Chicha Day",
+    "overview": "**Creative North Star: \"The Afiche Chicha Day\"**\n\nThe working day printed as an Andean chicha poster: screen-printed fluorescent ink at poster scale on ink black. What the freelancer is doing right now (the running timer, today's hours, the active project) is printed in ink at the size of a street poster; everything else waits, legible and quiet, in bone paper on black. The system is maximalist where it counts and disciplined everywhere else: one poster voice (Anton, uppercase), one interface voice (Archivo), five inks with assigned jobs, one-pixel rules, square corners, no blur.\n\nDensity is operational, not decorative. The app is a daily tool, so tables, forms, menus and dialogs are standard shadcn/ui controls recolored to the world; the world supplies the type, the palette, the poster-scale figures and one signature interaction (the timer \"prints\" its strip). Every project wears one fixed ink in every view, so a project reads as a character: fucsia, cian, verde, naranja or amarillo, nothing in between.\n\nConfirmed rejections from the direction contract: the grey card dashboard with a single blue accent (Notion/Linear), and its opposite, cream paper with a serif.",
+    "keyCharacteristics": [
+      "Ink black ground (`ground`, rail in pure `rail` black) with bone-paper text in four grades.",
+      "Five fluorescent inks, each with a job; a project's ink is fixed for life.",
+      "Anton in uppercase at poster scale for headlines, figures, the clock and the brand; Archivo for all interface text.",
+      "Hard-cut split-fountain ink bands only on the brand, headline figures and the timer.",
+      "Flat: 1 px rules, no diffuse shadows, corners of 0 or 2 px.",
+      "Motion is a horizontal ink sweep with an exponential ease-out; nothing bounces.",
+      "State is a mark in a fixed cell, never color alone."
+    ],
+    "rules": [
+      {
+        "name": "The Five Inks Rule",
+        "body": "Every chromatic value on screen is one of the five inks, used flat. No tints, no alpha washes of an ink, no sixth hue. A project's ink is the ink nearest its stored `color`, or `INKS[fnv1a(id) % 5]` in the fixed order fucsia, cian, verde, naranja, amarillo; it is the same on every screen and every session. Time with no project is `paper-4`, which is not an ink.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ink-on-Black Rule",
+        "body": "An ink is either text on `ground` or a solid block carrying `ground` text. Nothing else sits on an ink: no paper text, no ink on ink.",
+        "section": "colors"
+      },
+      {
+        "name": "The Yellow Means Here Rule",
+        "body": "A solid yellow block is the user's current place or primary action (active nav item, active tab, primary button). Never use it as decoration or for a passive highlight.",
+        "section": "colors"
+      },
+      {
+        "name": "The Meaning Has a Shape Rule",
+        "body": "Verde and fucsia double as project inks, so their semantic uses always carry a shape too: done is a filled mark in the status cell, reversed is a 2 px fucsia strike through `paper-4` text, an expense sits under a \"Gastos\" term or a sign. Never signal state by ink alone.",
+        "section": "colors"
+      },
+      {
+        "name": "The Poster Voice Rule",
+        "body": "Anton is only uppercase and only for what is printed at poster scale: section headlines, panel titles, figures, the clock and the brand. Never for sentences, form labels, buttons or table text.",
+        "section": "typography"
+      },
+      {
+        "name": "The Banded Figure Rule",
+        "body": "Hard-cut ink bands on type are reserved for the brand (fucsia / naranja / amarillo in thirds), headline figures (cian / verde / amarillo / naranja in quarters, with naranja continuing under descenders) and the timer strip. Every other ink on type is flat.",
+        "section": "typography"
+      },
+      {
+        "name": "The Accent Clearance Rule",
+        "body": "Anton raises Spanish capital accents (Á, É, Í) almost a full line. Every display headline gets 0.12em of top padding; a headline that can wrap keeps line-height at 0.9 or more; user-authored display text (page and project names) uses 1.08–1.12.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Every table, figure, clock and count uses tabular numerals so columns and running times do not jitter.",
+        "section": "typography"
+      },
+      {
+        "name": "The No-Blur Rule",
+        "body": "Nothing casts a soft shadow and nothing is blurred. A layer is separated by a darker or lighter surface and a 1 px rule, never by a glow.",
+        "section": "elevation"
+      },
+      {
+        "name": "The One-Pixel Rule",
+        "body": "Every division is a single pixel: `rule` between regions, `rule-soft` between rows, `field` around controls. Weight comes from ink and type, never from heavier lines.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** route every project color through `inkFor` / `ProjectInk` so a project keeps one of the five inks (`#ff2e93`, `#00c2ff`, `#00e676`, `#ff7a00`, `#ffe600`) in every view.",
+      "**Do** put `ground` (#0b0b0f) text on any ink block, and ink only as text on `ground` or as a solid block.",
+      "**Do** set section headlines with the headline scale (132 / 104 / `min(72px, 16.5vw)`, line-height 0.9, 0.12em top padding) and keep one per screen.",
+      "**Do** reserve banded ink for the brand, headline figures and the timer strip; use flat ink everywhere else.",
+      "**Do** separate regions with 1 px rules (`rule`, `rule-soft`) and outline controls with `field`.",
+      "**Do** keep corners at 0 for blocks and 2 px for controls.",
+      "**Do** show state as a mark in a fixed cell, and reversals as `paper-4` text with a 2 px fucsia strike.",
+      "**Do** move ink only horizontally, on `cubic-bezier(0.16, 1, 0.3, 1)`, and remove every sweep under `prefers-reduced-motion`.",
+      "**Do** use the paper outline with a `ground` inset for keyboard focus on any yellow block.",
+      "**Do** use tabular numerals for every table, figure and clock."
+    ],
+    "donts": [
+      "**Don't** build the grey card dashboard with a single blue accent, or its opposite, cream paper with a serif.",
+      "**Don't** add a sixth hue, tints or translucent washes of the inks.",
+      "**Don't** set sentences, labels, buttons or table text in Anton, or Anton in lowercase.",
+      "**Don't** put eyebrows or kickers above headlines; label-caps is for table headers, rail section labels and metric terms only.",
+      "**Don't** cast diffuse shadows, blur backgrounds or glow anything.",
+      "**Don't** use soft gradients; every gradient stop in this system is a hard cut.",
+      "**Don't** use pills, circles or radii above 2 px.",
+      "**Don't** animate with bounce, scale, zoom or vertical rise, and don't use spinners for loading.",
+      "**Don't** signal done, expense or reversal by color alone; verde and fucsia are also project inks."
+    ]
+  }
+}
