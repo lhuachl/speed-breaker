@@ -34,6 +34,7 @@ Todos cuelgan de `/api/v1/workspaces/{workspace_id}` (ADR 0001). Leer exige `vie
 | Proyectos | `GET, POST /projects` · `GET, PATCH, DELETE /projects/{id}` (borrar exige `admin`) |
 | Transacciones de un proyecto | `GET, POST /projects/{id}/transactions` · `DELETE /projects/{id}/transactions/{transaction_id}`. Vínculo por referencia a una transacción de Finance; una transacción pertenece a un solo proyecto (409) y una reversión no se vincula (422). |
 | Tareas | `GET, POST /projects/{id}/tasks` · `GET, PATCH, DELETE /tasks/{id}` · `GET /tasks/{id}/subtasks` |
+| Tareas del workspace | `GET /tasks` (todos los proyectos): `scope=today`, `status`, `project_status`, `project_id`, `assignee_id`, `due_after`, `due_before` (inclusivos, `YYYY-MM-DD` o `today`), `sort` (`-created_at`, `created_at`). `scope=today` es la agenda del día local del workspace: en curso, por hacer vencidas hasta hoy, y hechas que vencían o se cerraron hoy. |
 | Temporizador | `GET /time/timer` · `POST /time/timer/start` · `POST /time/timer/stop`. Un solo temporizador en marcha por usuario; las API keys no tienen temporizador. |
 | Entradas de tiempo | `GET, POST /time/entries` · `GET, PATCH, DELETE /time/entries/{id}`. Cada miembro ve las suyas; `admin`, las de todos. |
 | Resumen de horas | `GET /time/summary?from=&to=`: horas por proyecto y por día local del workspace |

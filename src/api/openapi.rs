@@ -83,6 +83,7 @@ use crate::modules::time_tracking::http as time;
         projects::update_project,
         projects::delete_project,
         projects::list_tasks,
+        projects::list_workspace_tasks,
         projects::create_task,
         projects::get_task,
         projects::update_task,
