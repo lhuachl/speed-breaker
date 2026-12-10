@@ -459,7 +459,7 @@
         "tags": [
           "workspaces"
         ],
-        "summary": "Cambia el nombre y/o la zona horaria de un workspace. Requiere rol admin o\nsuperior. La zona horaria decide cómo se cortan los días de los informes.",
+        "summary": "Cambia el nombre, la zona horaria y/o las divisas de trabajo de un\nworkspace. Requiere rol admin o superior. La zona horaria decide cómo se\ncortan los días de los informes.",
         "operationId": "update_workspace",
         "parameters": [
           {
@@ -499,7 +499,7 @@
           },
           "404": {},
           "422": {
-            "description": "Invalid name or unknown IANA time zone"
+            "description": "Invalid name, unknown IANA time zone or unknown currency"
           }
         },
         "security": [
@@ -1478,6 +1478,66 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CashflowView"
+                }
+              }
+            }
+          },
+          "401": {},
+          "404": {},
+          "422": {}
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/finance/cashflow/monthly": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Ingresos, gastos y neto por divisa y mes local, de `from` a `to` incluidos.\nDevuelve todos los meses del rango y los totales de la serie.",
+        "operationId": "cashflow_monthly",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Primer mes (`YYYY-MM`, en la zona horaria del workspace).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Último mes, incluido. El rango es de 24 meses como máximo.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-12"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashflowMonthlyView"
                 }
               }
             }
@@ -2848,6 +2908,95 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/me/preferences": {
+      "get": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Preferencias propias en este workspace (capacidad diaria y guía de inicio).\nCualquier rol; las API keys no tienen preferencias (403).",
+        "operationId": "get_preferences",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberPreferences"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {},
+          "404": {}
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Reemplaza las preferencias propias en este workspace. Cualquier rol.",
+        "operationId": "put_preferences",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberPreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberPreferences"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {},
+          "404": {},
+          "422": {}
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/members": {
       "get": {
         "tags": [
@@ -3634,6 +3783,60 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/project-transactions/lookup": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "A qué proyecto pertenece cada una de las transacciones dadas (hasta 200). Es\nun `POST` para que la lista vaya en el cuerpo, pero solo lee: basta `viewer`.",
+        "operationId": "lookup_project_transactions",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupProjectTransactions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Only the linked transactions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TransactionProject"
+                  }
+                }
+              }
+            }
+          },
+          "401": {},
+          "404": {},
+          "422": {}
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/projects": {
       "get": {
         "tags": [
@@ -4347,6 +4550,146 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "401": {},
+          "404": {},
+          "422": {}
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/tasks": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Tareas de todos los proyectos del workspace, por fecha de creación. Los\nfiltros se combinan; `today` es el día local del workspace (ADR 0012).",
+        "operationId": "list_workspace_tasks",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "`today`: solo la agenda del día local del workspace (en curso, por hacer\nvencidas hasta hoy y hechas que vencían o se cerraron hoy).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Selecciones predefinidas del listado de tareas del workspace.",
+              "enum": [
+                "today"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Solo tareas en este estado.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TaskStatus"
+            }
+          },
+          {
+            "name": "project_status",
+            "in": "query",
+            "description": "Solo tareas de proyectos en este estado.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectStatus"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "description": "Solo tareas de este proyecto.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assignee_id",
+            "in": "query",
+            "description": "Solo tareas de este responsable.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "due_after",
+            "in": "query",
+            "description": "Fecha límite en este día o posterior: `YYYY-MM-DD` o `today`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "2026-12-01"
+          },
+          {
+            "name": "due_before",
+            "in": "query",
+            "description": "Fecha límite en este día o anterior: `YYYY-MM-DD` o `today`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "today"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`-created_at` (por defecto, más recientes primero) o `created_at`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Número máximo de elementos por página (1 a 100, 25 por defecto).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor opaco devuelto como `next_cursor` por la página anterior.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_TaskView"
                 }
               }
             }
@@ -5215,6 +5558,65 @@
           }
         ]
       }
+    },
+    "/api/v1/workspaces/{workspace_id}/transfer-ownership": {
+      "post": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Traspasa la propiedad: `user_id` pasa a `owner` y quien llama, a `admin`.\nSolo el owner, con su sesión. Los workspaces personales no se traspasan.",
+        "operationId": "transfer_ownership",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferOwnershipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The workspace as seen by the former owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceView"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "description": "Not the owner, or an API key"
+          },
+          "404": {},
+          "409": {
+            "description": "Personal workspaces cannot be transferred"
+          },
+          "422": {
+            "description": "The target is not another member of the workspace"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -5873,6 +6275,70 @@
           "net": {
             "type": "string",
             "description": "Ingresos menos gastos."
+          }
+        }
+      },
+      "CashflowMonth": {
+        "type": "object",
+        "description": "Flujo de caja de un mes local.",
+        "required": [
+          "month",
+          "currencies"
+        ],
+        "properties": {
+          "currencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CashflowLine"
+            },
+            "description": "Una línea por divisa con movimientos ese mes; vacía si no hubo."
+          },
+          "month": {
+            "type": "string",
+            "description": "Mes `YYYY-MM` en la zona del workspace.",
+            "example": "2026-01"
+          }
+        }
+      },
+      "CashflowMonthlyView": {
+        "type": "object",
+        "description": "Serie mensual del flujo de caja, con el mismo criterio que [`CashflowView`].",
+        "required": [
+          "from",
+          "to",
+          "timezone",
+          "totals",
+          "months"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Primer mes de la serie.",
+            "example": "2026-01"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CashflowMonth"
+            },
+            "description": "Todos los meses del rango, en orden, también los que no tienen movimientos."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "Zona horaria IANA del workspace con la que se cortaron los meses.",
+            "example": "America/La_Paz"
+          },
+          "to": {
+            "type": "string",
+            "description": "Último mes de la serie (incluido).",
+            "example": "2026-12"
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CashflowLine"
+            },
+            "description": "Totales de toda la serie, una línea por divisa con movimientos."
           }
         }
       },
@@ -6766,6 +7232,50 @@
           }
         }
       },
+      "LookupProjectTransactions": {
+        "type": "object",
+        "description": "Transacciones cuyo proyecto se quiere saber.",
+        "required": [
+          "transaction_ids"
+        ],
+        "properties": {
+          "transaction_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Hasta 200 identificadores de transacción.",
+            "maxItems": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "MemberPreferences": {
+        "type": "object",
+        "description": "Preferencias de un miembro en un workspace. `PUT` las reemplaza enteras.",
+        "required": [
+          "daily_capacity_hours",
+          "onboarding"
+        ],
+        "properties": {
+          "daily_capacity_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Horas disponibles al día (1 a 16); `null` si no las ha elegido, y\nentonces el cliente usa 8.",
+            "maximum": 16,
+            "minimum": 1
+          },
+          "onboarding": {
+            "$ref": "#/components/schemas/OnboardingPreferences",
+            "description": "Guía de inicio."
+          }
+        },
+        "additionalProperties": false
+      },
       "MemberView": {
         "type": "object",
         "description": "Miembro de un workspace.",
@@ -7207,6 +7717,39 @@
             "description": "Cuenta de destino."
           }
         }
+      },
+      "OnboardingPreferences": {
+        "type": "object",
+        "description": "Progreso de la guía de inicio de un miembro.",
+        "required": [
+          "dismissed",
+          "completed_steps"
+        ],
+        "properties": {
+          "completed_steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingStep"
+            },
+            "description": "Pasos que dio por hechos, sin repetidos."
+          },
+          "dismissed": {
+            "type": "boolean",
+            "description": "`true` si cerró o terminó la guía."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OnboardingStep": {
+        "type": "string",
+        "description": "Pasos de la guía de inicio que un miembro puede dar por hechos.",
+        "enum": [
+          "timezone",
+          "currencies",
+          "project",
+          "timer",
+          "account"
+        ]
       },
       "PageView": {
         "type": "object",
@@ -8456,6 +8999,7 @@
                 "name",
                 "kind",
                 "timezone",
+                "working_currencies",
                 "created_at"
               ],
               "properties": {
@@ -8492,6 +9036,13 @@
                   "type": "string",
                   "description": "Zona horaria IANA con la que se cortan los días de los informes (ADR 0012).",
                   "example": "America/La_Paz"
+                },
+                "working_currencies": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Divisas de trabajo del workspace, en el orden en que se eligieron: las\nque los clientes ofrecen primero. Vacía si no se han elegido."
                 }
               }
             },
@@ -9285,6 +9836,26 @@
           "opening"
         ]
       },
+      "TransactionProject": {
+        "type": "object",
+        "description": "Proyecto al que está vinculada una transacción.",
+        "required": [
+          "transaction_id",
+          "project_id"
+        ],
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Su proyecto."
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Transacción vinculada."
+          }
+        }
+      },
       "TransactionStatus": {
         "type": "string",
         "description": "Estado de una transacción.",
@@ -9436,6 +10007,20 @@
             "type": "string",
             "format": "date-time",
             "description": "Última modificación de metadatos."
+          }
+        }
+      },
+      "TransferOwnershipRequest": {
+        "type": "object",
+        "description": "Traspaso de la propiedad de un workspace.",
+        "required": [
+          "user_id"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Miembro del workspace que pasará a ser owner."
           }
         }
       },
@@ -9722,6 +10307,16 @@
               "null"
             ],
             "description": "Zona horaria IANA (`America/La_Paz`) con la que se cortan los días de los\ninformes del workspace."
+          },
+          "working_currencies": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Divisas de trabajo, en orden de preferencia (hasta 20); reemplaza la\nlista. Deben ser globales o propias de este workspace."
           }
         }
       },
@@ -9768,6 +10363,7 @@
           "name",
           "kind",
           "timezone",
+          "working_currencies",
           "created_at"
         ],
         "properties": {
@@ -9804,6 +10400,13 @@
             "type": "string",
             "description": "Zona horaria IANA con la que se cortan los días de los informes (ADR 0012).",
             "example": "America/La_Paz"
+          },
+          "working_currencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Divisas de trabajo del workspace, en el orden en que se eligieron: las\nque los clientes ofrecen primero. Vacía si no se han elegido."
           }
         }
       }
