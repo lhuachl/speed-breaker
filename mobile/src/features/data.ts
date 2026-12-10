@@ -1,12 +1,6 @@
 /** Consultas y mutaciones compartidas por las pantallas. */
-import {
-	useMutation,
-	useQueries,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchAllPages, type Schema, unwrap } from "@/api/client";
-import { localDate } from "@/lib/time";
 import { useAuth } from "@/state/auth";
 import { qk } from "@/state/query";
 import { useWorkspace } from "@/state/workspace";
@@ -154,68 +148,53 @@ export function useCreateTask(projectId: string) {
 
 export interface TodayTask extends Task {
 	project: Project;
-	overdue: boolean;
 }
 
 const RANK: Record<string, number> = { in_progress: 0, todo: 1, done: 2 };
 
 /**
- * Tareas de hoy en los proyectos activos: en curso, las que vencen hoy y las
- * atrasadas (hechas solo si vencían o se cerraron hoy). Como en la web.
+ * La agenda de hoy de los proyectos activos. La API decide qué entra (en
+ * curso, vencidas hasta hoy y las hechas hoy) con el día del workspace; aquí
+ * solo se ordena y se añade el proyecto de cada una.
  */
-export function useTodayTasks(
-	projects: Project[],
-	today: string,
-	timeZone: string,
-) {
+export function useTodayTasks(projects: Project[]) {
 	const { api } = useAuth();
 	const { ws } = useWorkspace();
-	const queries = useQueries({
-		queries: projects.flatMap((project) =>
-			[{ status: "in_progress" as const }, { due_to: today }].map((filter) => ({
-				queryKey: [...qk.area(ws, "tasks"), "today", project.id, filter],
-				queryFn: () =>
-					unwrap(
-						api.GET("/workspaces/{workspace_id}/projects/{id}/tasks", {
-							params: {
-								path: { workspace_id: ws, id: project.id },
-								query: { ...filter, limit: 100 },
+	const query = useQuery({
+		queryKey: [...qk.area(ws, "tasks"), "today"],
+		queryFn: () =>
+			fetchAllPages((cursor) =>
+				unwrap(
+					api.GET("/workspaces/{workspace_id}/tasks", {
+						params: {
+							path: { workspace_id: ws },
+							query: {
+								...page(cursor),
+								scope: "today",
+								project_status: "active",
 							},
-						}),
-					),
-			})),
-		),
+						},
+					}),
+				),
+			),
 	});
-
-	const byId = new Map<string, TodayTask>();
-	queries.forEach((query, index) => {
-		const project = projects[Math.floor(index / 2)];
-		if (!project || !query.data) return;
-		for (const task of query.data.data) {
-			if (task.status === "cancelled") continue;
-			if (task.status === "done") {
-				const closedToday =
-					task.completed_at &&
-					localDate(new Date(task.completed_at), timeZone) === today;
-				if (task.due_date !== today && !closedToday) continue;
-			}
-			const overdue = Boolean(
-				task.due_date && task.due_date < today && task.status !== "done",
-			);
-			byId.set(task.id, { ...task, project, overdue });
-		}
-	});
-	const tasks = [...byId.values()].sort(
-		(a, b) =>
-			(RANK[a.status] ?? 9) - (RANK[b.status] ?? 9) ||
-			(a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") ||
-			a.position - b.position,
-	);
+	const byId = new Map(projects.map((p) => [p.id, p]));
+	const tasks: TodayTask[] = (query.data ?? [])
+		.flatMap((task) => {
+			const project = byId.get(task.project_id);
+			return project ? [{ ...task, project }] : [];
+		})
+		.sort(
+			(a, b) =>
+				(RANK[a.status] ?? 9) - (RANK[b.status] ?? 9) ||
+				(a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") ||
+				a.position - b.position,
+		);
 	return {
 		tasks,
-		isLoading: queries.some((q) => q.isLoading),
-		error: queries.find((q) => q.error)?.error ?? null,
-		refetch: () => Promise.all(queries.map((q) => q.refetch())),
+		isLoading: query.isLoading,
+		error: query.error,
+		refetch: () => query.refetch(),
 	};
 }
 

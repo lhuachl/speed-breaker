@@ -61,7 +61,7 @@ const idle = [200, { running: null }] as [number, unknown];
 const hoyRoutes = {
 	"GET /users/me": [200, { id: "u1", display_name: "A" }] as [number, unknown],
 	"GET /projects": [200, page([project])] as [number, unknown],
-	"GET /projects/p1/tasks": [200, page([task])] as [number, unknown],
+	"GET /tasks": [200, page([task])] as [number, unknown],
 	"GET /time/summary": [200, { total_seconds: 5400 }] as [number, unknown],
 	"GET /time/timer": idle,
 };
@@ -104,6 +104,9 @@ describe("Hoy", () => {
 		expect(
 			await screen.findByLabelText("Horas registradas hoy: 1:30"),
 		).toBeTruthy();
+		const agenda = api.calls.find((c) => c.path === "/tasks");
+		expect(agenda?.query.get("scope")).toBe("today");
+		expect(agenda?.query.get("project_status")).toBe("active");
 		const summary = api.calls.find((c) => c.path === "/time/summary");
 		expect(summary?.query.get("user_id")).toBe("u1");
 		await fireEvent.press(

@@ -30,7 +30,7 @@ export function HoyScreen() {
 	const me = useMe();
 	const projects = useProjects();
 	const active = projects.data?.filter((p) => p.status === "active") ?? [];
-	const tasks = useTodayTasks(active, today, zone);
+	const tasks = useTodayTasks(active);
 	const summary = useTimeSummary(today, today, me.data?.id);
 
 	// La API solo suma entradas cerradas: se añade la parte de hoy de la que
