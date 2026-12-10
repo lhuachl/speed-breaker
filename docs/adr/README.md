@@ -16,3 +16,4 @@
 | [0012](0012-workspace-timezone.md) | Zona horaria del workspace para los informes por días | aceptado |
 | [0013](0013-error-messages-language.md) | Idioma de los mensajes de error de la API | aceptado |
 | [0014](0014-web-bff-and-session-cookies.md) | Interfaz web como BFF con cookies de sesión | aceptado |
+| [0015](0015-email-verification-and-no-enumeration.md) | Verificación de email y registro sin enumeración de cuentas | aceptado |
