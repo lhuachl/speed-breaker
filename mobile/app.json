@@ -4,7 +4,10 @@
     "slug": "speed-breaker",
     "version": "0.1.0",
     "scheme": "speedbreaker",
-    "platforms": ["android", "web"],
+    "platforms": [
+      "android",
+      "web"
+    ],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -33,7 +36,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#0b0b0f"
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ]
   }
 }

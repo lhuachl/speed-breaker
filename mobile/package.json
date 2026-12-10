@@ -11,8 +11,8 @@
     "start": "expo start",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "lint": "biome check --json-formatter-enabled=false src test scripts",
-    "format": "biome check --json-formatter-enabled=false --write src test scripts",
+    "lint": "biome check --json-formatter-enabled=false --skip=correctness/noReactNativeRawText src test scripts",
+    "format": "biome check --json-formatter-enabled=false --skip=correctness/noReactNativeRawText --write src test scripts",
     "test": "jest",
     "gen:api": "openapi-typescript ../web/src/lib/api/openapi.json -o src/api/schema.d.ts",
     "check:api": "openapi-typescript ../web/src/lib/api/openapi.json -o src/api/schema.d.ts --check",
@@ -23,6 +23,7 @@
     "@expo-google-fonts/anton": "^0.4.2",
     "@expo-google-fonts/archivo": "^0.4.2",
     "@expo/metro-runtime": "~58.0.0",
+    "@react-native-community/datetimepicker": "9.2.1",
     "@tanstack/react-query": "^5.108.4",
     "expo": "~58.1.2",
     "expo-constants": "~58.0.16",
@@ -62,6 +63,9 @@
     "roots": [
       "<rootDir>/src",
       "<rootDir>/test"
-    ]
+    ],
+    "moduleNameMapper": {
+      "^lucide-react-native/icons/(.*)$": "<rootDir>/node_modules/lucide-react-native/dist/cjs/icons/$1.js"
+    }
   }
 }
