@@ -16,3 +16,4 @@
 | [0012](0012-workspace-timezone.md) | Zona horaria del workspace para los informes por días | aceptado |
 | [0013](0013-error-messages-language.md) | Idioma de los mensajes de error de la API | aceptado |
 | [0014](0014-web-bff-and-session-cookies.md) | Interfaz web como BFF con cookies de sesión | aceptado |
+| [0016](0016-mobile-app.md) | App Android con Expo que habla directamente con la API | aceptado |
