@@ -544,3 +544,141 @@ async fn an_overlong_api_key_name_is_a_validation_error_not_a_server_error(db: P
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["error"]["code"], "VALIDATION_FAILED");
 }
+
+// -------------------------------------------------------------- preferencias
+
+fn preferences_url(ws: &str) -> String {
+    format!("/api/v1/workspaces/{ws}/me/preferences")
+}
+
+fn preferences(capacity: Value, dismissed: bool, steps: Value) -> Value {
+    json!({
+        "daily_capacity_hours": capacity,
+        "onboarding": { "dismissed": dismissed, "completed_steps": steps }
+    })
+}
+
+#[sqlx::test]
+async fn preferences_are_saved_per_member_and_per_workspace(db: PgPool) {
+    let owner = register(&db, "prefs-owner@example.com").await;
+    let viewer = register(&db, "prefs-viewer@example.com").await;
+    let ws = create_shared(&db, &owner, "Equipo").await;
+    invite_and_accept(
+        &db,
+        &owner,
+        &ws,
+        &viewer,
+        "prefs-viewer@example.com",
+        "viewer",
+    )
+    .await;
+    let owner_client = Client::with_token(&db, &owner.access);
+    let viewer_client = Client::with_token(&db, &viewer.access);
+    let url = preferences_url(&ws);
+    let empty = preferences(Value::Null, false, json!([]));
+
+    assert_eq!(
+        owner_client.get(&url).await,
+        (StatusCode::OK, empty.clone())
+    );
+
+    // Un viewer guarda las suyas: son datos propios, no del workspace.
+    let (status, saved) = viewer_client
+        .send(
+            Method::PUT,
+            &url,
+            Some(preferences(
+                json!(6),
+                true,
+                json!(["account", "timezone", "account"]),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    // Sin repetidos y en el orden de la guía.
+    let expected = preferences(json!(6), true, json!(["timezone", "account"]));
+    assert_eq!(saved, expected);
+    assert_eq!(viewer_client.get(&url).await.1, expected);
+    assert_eq!(owner_client.get(&url).await.1, empty);
+
+    let personal = personal_workspace_id(&db, &viewer).await;
+    assert_eq!(
+        viewer_client.get(&preferences_url(&personal)).await.1,
+        empty
+    );
+
+    // PUT reemplaza: `null` vuelve a «sin elegir».
+    let (status, replaced) = viewer_client
+        .send(Method::PUT, &url, Some(empty.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replaced, empty);
+
+    // Al salir del workspace se borran sus preferencias.
+    viewer_client.send(Method::PUT, &url, Some(expected)).await;
+    let (status, _) = viewer_client
+        .delete(&format!(
+            "/api/v1/workspaces/{ws}/members/{}",
+            viewer.user_id
+        ))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM workspace_member_preferences")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test]
+async fn preferences_are_validated_and_private(db: PgPool) {
+    let alice = register(&db, "prefs-alice@example.com").await;
+    let mallory = register(&db, "prefs-mallory@example.com").await;
+    let ws = personal_workspace_id(&db, &alice).await;
+    let client = Client::with_token(&db, &alice.access);
+    let url = preferences_url(&ws);
+
+    for hours in [1, 16] {
+        let body = preferences(json!(hours), false, json!([]));
+        let (status, _) = client.send(Method::PUT, &url, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{hours}");
+    }
+    for bad in [
+        preferences(json!(0), false, json!([])),
+        preferences(json!(17), false, json!([])),
+        preferences(json!(-1), false, json!([])),
+        preferences(json!(7.5), false, json!([])),
+        preferences(json!(8), false, json!(["dance"])),
+        json!({ "onboarding": { "dismissed": true, "completed_steps": [] } }),
+        json!({ "daily_capacity_hours": 8 }),
+        json!({ "daily_capacity_hours": 8, "theme": "dark",
+                "onboarding": { "dismissed": true, "completed_steps": [] } }),
+    ] {
+        let (status, body) = client.send(Method::PUT, &url, Some(bad.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {body}");
+        assert_eq!(body["error"]["code"], "VALIDATION_FAILED");
+    }
+
+    let intruder = Client::with_token(&db, &mallory.access);
+    assert_eq!(intruder.get(&url).await.0, StatusCode::NOT_FOUND);
+    let body = preferences(json!(3), false, json!([]));
+    assert_eq!(
+        intruder.send(Method::PUT, &url, Some(body.clone())).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(Client::new(&db).get(&url).await.0, StatusCode::UNAUTHORIZED);
+
+    // Una API key no es una persona: no tiene preferencias.
+    let (_, created) = client
+        .post(
+            &format!("/api/v1/workspaces/{ws}/api-keys"),
+            json!({ "name": "ci", "role": "admin" }),
+        )
+        .await;
+    let keyed = Client::with_token(&db, created["token"].as_str().unwrap());
+    assert_eq!(keyed.get(&url).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(
+        keyed.send(Method::PUT, &url, Some(body)).await.0,
+        StatusCode::FORBIDDEN
+    );
+}

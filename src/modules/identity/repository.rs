@@ -209,6 +209,60 @@ pub async fn insert_identity(
     .map(|_| ())
 }
 
+// -------------------------------------------------------------- preferencias
+
+/// Preferencias guardadas de un miembro en un workspace.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct PreferencesRow {
+    pub daily_capacity_hours: Option<i16>,
+    pub onboarding_dismissed: bool,
+    pub onboarding_completed_steps: Vec<String>,
+}
+
+pub async fn find_preferences(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    user_id: Uuid,
+) -> sqlx::Result<Option<PreferencesRow>> {
+    sqlx::query_as::<_, PreferencesRow>(
+        "SELECT daily_capacity_hours, onboarding_dismissed, onboarding_completed_steps
+           FROM workspace_member_preferences
+          WHERE workspace_id = $1 AND user_id = $2",
+    )
+    .bind(workspace_id)
+    .bind(user_id)
+    .fetch_optional(exec)
+    .await
+}
+
+pub async fn upsert_preferences(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    user_id: Uuid,
+    daily_capacity_hours: Option<i16>,
+    onboarding_dismissed: bool,
+    onboarding_completed_steps: &[&str],
+) -> sqlx::Result<PreferencesRow> {
+    sqlx::query_as::<_, PreferencesRow>(
+        "INSERT INTO workspace_member_preferences (workspace_id, user_id,
+             daily_capacity_hours, onboarding_dismissed, onboarding_completed_steps)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (workspace_id, user_id) DO UPDATE
+            SET daily_capacity_hours = EXCLUDED.daily_capacity_hours,
+                onboarding_dismissed = EXCLUDED.onboarding_dismissed,
+                onboarding_completed_steps = EXCLUDED.onboarding_completed_steps,
+                updated_at = now()
+         RETURNING daily_capacity_hours, onboarding_dismissed, onboarding_completed_steps",
+    )
+    .bind(workspace_id)
+    .bind(user_id)
+    .bind(daily_capacity_hours)
+    .bind(onboarding_dismissed)
+    .bind(onboarding_completed_steps)
+    .fetch_one(exec)
+    .await
+}
+
 // ------------------------------------------------------------ workspaces
 
 /// Crea un workspace con la zona horaria de quien lo crea (ADR 0012).

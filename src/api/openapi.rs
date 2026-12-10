@@ -25,8 +25,8 @@ use crate::modules::finance::application::{
 };
 use crate::modules::finance::http as finance;
 use crate::modules::identity::application::{
-    ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberView, TokenPair, UserView,
-    WorkspaceView,
+    ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberPreferences, MemberView,
+    OnboardingPreferences, OnboardingStep, TokenPair, UserView, WorkspaceView,
 };
 use crate::modules::identity::domain::Role;
 use crate::modules::identity::http as identity;
@@ -69,6 +69,8 @@ use crate::modules::time_tracking::http as time;
         identity::create_workspace,
         identity::get_workspace,
         identity::update_workspace,
+        identity::get_preferences,
+        identity::put_preferences,
         identity::list_members,
         identity::change_member_role,
         identity::remove_member,
@@ -158,6 +160,9 @@ use crate::modules::time_tracking::http as time;
         identity::NameRequest,
         identity::UpdateWorkspaceRequest,
         identity::ChangeRoleRequest,
+        MemberPreferences,
+        OnboardingPreferences,
+        OnboardingStep,
         identity::CreateInvitationRequest,
         identity::AcceptInvitationRequest,
         identity::CreateApiKeyRequest,

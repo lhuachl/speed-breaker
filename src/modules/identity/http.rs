@@ -16,8 +16,8 @@ use crate::api::extractors::{ApiJson, ApiPath, ApiQuery, CurrentUser, WorkspaceC
 use crate::api::rate_limit::AuthRateLimit;
 use crate::api::state::AppState;
 use crate::modules::identity::application::{
-    self as identity, ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberView,
-    TokenPair, UserView, WorkspaceView,
+    self as identity, ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberPreferences,
+    MemberView, TokenPair, UserView, WorkspaceView,
 };
 use crate::modules::identity::domain::Role;
 use crate::shared::errors::AppError;
@@ -442,6 +442,50 @@ pub async fn remove_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
+// ------------------------------------------------------------ preferencias
+
+/// Preferencias propias en este workspace (capacidad diaria y guía de inicio).
+/// Cualquier rol; las API keys no tienen preferencias (403).
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{workspace_id}/me/preferences", tag = "workspaces",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
+    responses((status = 200, body = MemberPreferences), (status = 401), (status = 403), (status = 404))
+)]
+pub async fn get_preferences(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+) -> Result<Json<MemberPreferences>, AppError> {
+    ctx.require(Role::Viewer)?;
+    let user_id = ctx.require_user()?;
+    Ok(Json(
+        identity::get_preferences(&state.db, ctx.workspace_id, user_id).await?,
+    ))
+}
+
+/// Reemplaza las preferencias propias en este workspace. Cualquier rol.
+#[utoipa::path(
+    put, path = "/api/v1/workspaces/{workspace_id}/me/preferences", tag = "workspaces",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
+    request_body = MemberPreferences,
+    responses(
+        (status = 200, body = MemberPreferences), (status = 401), (status = 403), (status = 404),
+        (status = 422)
+    )
+)]
+pub async fn put_preferences(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiJson(body): ApiJson<MemberPreferences>,
+) -> Result<Json<MemberPreferences>, AppError> {
+    ctx.require(Role::Viewer)?;
+    let user_id = ctx.require_user()?;
+    Ok(Json(
+        identity::save_preferences(&state.db, ctx.workspace_id, user_id, body).await?,
+    ))
+}
+
 // ------------------------------------------------------------ invitaciones
 
 /// Crea una invitación y encola su correo. El token solo viaja por correo:
@@ -633,6 +677,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/workspaces/{workspace_id}",
             get(get_workspace).patch(update_workspace),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/me/preferences",
+            get(get_preferences).put(put_preferences),
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/members",

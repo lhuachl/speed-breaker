@@ -5,7 +5,7 @@
 use std::sync::OnceLock;
 
 use chrono::{DateTime, Duration, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -606,6 +606,149 @@ pub async fn workspace_timezone(
             "workspace {workspace_id} has an unknown time zone: {raw}"
         )))
     })
+}
+
+// -------------------------------------------------------------- preferencias
+
+/// Horas de capacidad diaria que admite una preferencia.
+pub const DAILY_CAPACITY_HOURS: std::ops::RangeInclusive<u8> = 1..=16;
+
+/// Pasos de la guía de inicio que un miembro puede dar por hechos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OnboardingStep {
+    /// Confirmó la zona horaria del workspace.
+    Timezone,
+    /// Eligió las divisas de trabajo.
+    Currencies,
+    /// Creó su primer proyecto.
+    Project,
+    /// Arrancó el temporizador.
+    Timer,
+    /// Abrió una cuenta o decidió no hacerlo todavía.
+    Account,
+}
+
+impl OnboardingStep {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Timezone => "timezone",
+            Self::Currencies => "currencies",
+            Self::Project => "project",
+            Self::Timer => "timer",
+            Self::Account => "account",
+        }
+    }
+
+    fn parse(raw: &str) -> Option<Self> {
+        [
+            Self::Timezone,
+            Self::Currencies,
+            Self::Project,
+            Self::Timer,
+            Self::Account,
+        ]
+        .into_iter()
+        .find(|step| step.as_str() == raw)
+    }
+}
+
+/// Progreso de la guía de inicio de un miembro.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OnboardingPreferences {
+    /// `true` si cerró o terminó la guía.
+    pub dismissed: bool,
+    /// Pasos que dio por hechos, sin repetidos.
+    pub completed_steps: Vec<OnboardingStep>,
+}
+
+/// Preferencias de un miembro en un workspace. `PUT` las reemplaza enteras.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MemberPreferences {
+    /// Horas disponibles al día (1 a 16); `null` si no las ha elegido, y
+    /// entonces el cliente usa 8.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required, minimum = 1, maximum = 16)]
+    pub daily_capacity_hours: Option<u8>,
+    /// Guía de inicio.
+    pub onboarding: OnboardingPreferences,
+}
+
+fn preferences_view(row: repo::PreferencesRow) -> Result<MemberPreferences, AppError> {
+    let completed_steps = row
+        .onboarding_completed_steps
+        .iter()
+        .map(|raw| {
+            OnboardingStep::parse(raw).ok_or_else(|| {
+                AppError::internal(std::io::Error::other(format!(
+                    "unknown onboarding step: {raw}"
+                )))
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(MemberPreferences {
+        daily_capacity_hours: row
+            .daily_capacity_hours
+            .map(|hours| u8::try_from(hours).map_err(AppError::internal))
+            .transpose()?,
+        onboarding: OnboardingPreferences {
+            dismissed: row.onboarding_dismissed,
+            completed_steps,
+        },
+    })
+}
+
+/// Preferencias del miembro; las vacías si nunca guardó ninguna.
+pub async fn get_preferences(
+    db: &PgPool,
+    workspace_id: Uuid,
+    user_id: Uuid,
+) -> Result<MemberPreferences, AppError> {
+    repo::find_preferences(db, workspace_id, user_id)
+        .await?
+        .map(preferences_view)
+        .unwrap_or_else(|| Ok(MemberPreferences::default()))
+}
+
+/// Reemplaza las preferencias del miembro. Cada miembro solo toca las suyas,
+/// sea cual sea su rol.
+pub async fn save_preferences(
+    db: &PgPool,
+    workspace_id: Uuid,
+    user_id: Uuid,
+    input: MemberPreferences,
+) -> Result<MemberPreferences, AppError> {
+    if let Some(hours) = input.daily_capacity_hours
+        && !DAILY_CAPACITY_HOURS.contains(&hours)
+    {
+        return Err(AppError::invalid_field(
+            "daily_capacity_hours",
+            "must be between 1 and 16",
+        ));
+    }
+    let mut steps = input.onboarding.completed_steps;
+    steps.sort_unstable();
+    steps.dedup();
+    let steps: Vec<&str> = steps.into_iter().map(OnboardingStep::as_str).collect();
+    let row = repo::upsert_preferences(
+        db,
+        workspace_id,
+        user_id,
+        input.daily_capacity_hours.map(i16::from),
+        input.onboarding.dismissed,
+        &steps,
+    )
+    .await
+    .map_err(
+        |err| match err.as_database_error().and_then(|db| db.code()) {
+            // Dejó de ser miembro entre la autorización y la escritura.
+            Some(code) if code == "23503" => AppError::NotFound,
+            _ => AppError::from(err),
+        },
+    )?;
+    preferences_view(row)
 }
 
 // ------------------------------------------------------------------ miembros
