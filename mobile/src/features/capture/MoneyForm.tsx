@@ -58,7 +58,9 @@ export function MoneyForm({ kind }: { kind: MoneyKind }) {
 	const [accountId, setAccountId] = useState("");
 	const [toId, setToId] = useState("");
 	const [categoryId, setCategoryId] = useState("");
-	const [day, setDay] = useState(today);
+	// `null` es «hoy», aunque la pantalla siga abierta pasada la medianoche.
+	const [picked, setDay] = useState<string | null>(null);
+	const day = picked ?? today;
 	const [description, setDescription] = useState("");
 	const [errors, setErrors] = useState<Record<string, string>>({});
 	const [picker, setPicker] = useState<Picker>(null);
@@ -229,7 +231,11 @@ export function MoneyForm({ kind }: { kind: MoneyKind }) {
 					onPress={() => setPicker("category")}
 				/>
 			)}
-			<DayField today={today} value={day} onChange={setDay} />
+			<DayField
+				today={today}
+				value={day}
+				onChange={(next) => setDay(next === today ? null : next)}
+			/>
 			<Field
 				label="Descripción (opcional)"
 				value={description}

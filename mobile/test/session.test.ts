@@ -139,6 +139,19 @@ describe("refresh token rotation", () => {
 		expect(storage.values.has(SESSION_KEY)).toBe(false);
 	});
 
+	it("never resends an old request with a newer session's token", async () => {
+		const { api, session } = await signedIn();
+		api.expire();
+		const release = api.holdRefresh();
+		const pending = session.authFetch(get());
+		await new Promise((r) => setTimeout(r, 0));
+		await session.adopt(SERVER, tokens(9));
+		release();
+		expect((await pending).status).toBe(401);
+		expect(session.current?.refreshToken).toBe("refresh-9");
+		expect(api.calls.some((c) => c.auth === "Bearer access-9")).toBe(false);
+	});
+
 	it("restores the session from secure storage", async () => {
 		const { api, storage } = await signedIn();
 		const restored = new SessionManager(storage, api.fetchFn);

@@ -27,11 +27,15 @@ export function TimeForm() {
 	const today = localDate(new Date(), zone);
 
 	const [projectId, setProjectId] = useState("");
-	const [day, setDay] = useState(today);
-	const [start, setStart] = useState(() =>
-		clockTime(new Date(Date.now() - 3_600_000), zone),
-	);
-	const [end, setEnd] = useState(() => clockTime(new Date(), zone));
+	// `null` es el valor por defecto (hoy, la última hora), calculado al pintar:
+	// la pestaña puede llevar horas abierta.
+	const [pickedDay, setDay] = useState<string | null>(null);
+	const [pickedStart, setStart] = useState<string | null>(null);
+	const [pickedEnd, setEnd] = useState<string | null>(null);
+	const day = pickedDay ?? today;
+	const start =
+		pickedStart ?? clockTime(new Date(Date.now() - 3_600_000), zone);
+	const end = pickedEnd ?? clockTime(new Date(), zone);
 	const [billable, setBillable] = useState(false);
 	const [note, setNote] = useState("");
 	const [picking, setPicking] = useState(false);
@@ -56,6 +60,8 @@ export function TimeForm() {
 		onSuccess: () => {
 			snack(`Tiempo guardado: ${duration}`);
 			setNote("");
+			setStart(null);
+			setEnd(null);
 			void client.invalidateQueries({ queryKey: qk.area(ws, "time") });
 			void client.invalidateQueries({ queryKey: qk.area(ws, "analytics") });
 		},
@@ -82,7 +88,11 @@ export function TimeForm() {
 				error={failed?.fields.project_id}
 				onPress={() => setPicking(true)}
 			/>
-			<DayField today={today} value={day} onChange={setDay} />
+			<DayField
+				today={today}
+				value={day}
+				onChange={(next) => setDay(next === today ? null : next)}
+			/>
 			<View style={styles.times}>
 				<TimeField
 					label="Inicio"

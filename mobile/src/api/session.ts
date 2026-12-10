@@ -111,7 +111,8 @@ export class SessionManager {
 			throw new ApiError(0, "NETWORK_ERROR", String(cause));
 		}
 		const body = await readJson(response);
-		if (epoch !== this.epoch) return this.session?.accessToken ?? null;
+		// Otra sesión entretanto: la petición vieja no debe salir con su token.
+		if (epoch !== this.epoch) return null;
 		if (response.status === 401) {
 			await this.clear();
 			return null;

@@ -3,6 +3,7 @@
  * contornos de Anton (`glyphs.ts`) para que las franjas caigan igual en
  * cualquier teléfono, sin depender del interlineado de Android.
  */
+import { useId } from "react";
 import { useWindowDimensions, View } from "react-native";
 import Svg, { ClipPath, Defs, G, Path, Rect } from "react-native-svg";
 import { CAP_HEIGHT, EM, GLYPHS } from "./glyphs";
@@ -44,8 +45,6 @@ function Line({
 	});
 }
 
-let clipId = 0;
-
 function Banded({
 	lines,
 	size,
@@ -68,7 +67,7 @@ function Banded({
 	const width = Math.ceil(
 		(Math.max(...lines.map(advance)) * size) / EM + size * 0.04,
 	);
-	const id = `bands${++clipId}`;
+	const id = `bands${useId().replace(/\W/g, "")}`;
 	const band = ink / bands.length;
 	const glyphs = lines.map((text, i) => (
 		<Line

@@ -93,7 +93,10 @@ export function TimerBar() {
 	const active = projects.data?.filter((p) => p.status === "active") ?? [];
 
 	if (entry) {
-		const what = [project?.name ?? "Sin proyecto", task.data?.title]
+		const what = [
+			project?.name ?? (entry.project_id ? "…" : "Sin proyecto"),
+			task.data?.title,
+		]
 			.filter(Boolean)
 			.join(" · ");
 		return (
