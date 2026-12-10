@@ -18,3 +18,4 @@
 | [0014](0014-web-bff-and-session-cookies.md) | Interfaz web como BFF con cookies de sesión | aceptado |
 | [0015](0015-email-verification-and-no-enumeration.md) | Verificación de email y registro sin enumeración de cuentas | aceptado |
 | [0016](0016-client-facing-queries-preferences-and-ownership.md) | Consultas para los clientes, preferencias, divisas de trabajo y traspaso de propiedad | aceptado |
+| [0017](0017-mobile-app.md) | App Android con Expo que habla directamente con la API | aceptado |

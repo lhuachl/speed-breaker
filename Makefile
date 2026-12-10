@@ -1,7 +1,7 @@
 # Atajos de desarrollo. `make help` lista los objetivos.
 
 .DEFAULT_GOAL := help
-.PHONY: help up down run test test-quick test-categories coverage security lint fmt docs docker e2e perf openapi web-install web-dev web-test web-e2e
+.PHONY: help up down run test test-quick test-categories coverage security lint fmt docs docker e2e perf openapi web-install web-dev web-test web-e2e mobile-install mobile-start mobile-test
 
 help: ## Muestra esta ayuda
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -70,3 +70,13 @@ web-test: web-install ## Web: astro check, Biome y Vitest
 
 web-e2e: web-install ## Web: Playwright contra API + web + PostgreSQL + Mailpit en Docker (puerto 4398)
 	./web/e2e/run.sh
+
+mobile-install: ## Instala las dependencias de la app Android (pnpm)
+	pnpm -C mobile install --frozen-lockfile
+
+mobile-start: mobile-install ## App en Expo Go (EXPO_PUBLIC_API_URL=http://<IP-LAN>:8080)
+	pnpm -C mobile start
+
+mobile-test: mobile-install ## App: contrato, tsc, Biome y Jest
+	pnpm -C mobile check
+	pnpm -C mobile test

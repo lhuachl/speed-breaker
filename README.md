@@ -99,6 +99,18 @@ cargo run                     # aplica migraciones y escucha en APP_HOST:APP_POR
 - Contrato: `GET /api/v1/openapi.json`.
 - Documentación interactiva: `GET /docs` (Scalar).
 
+## App Android
+
+La app vive en [`mobile/`](mobile/README.md): Expo (SDK 58) y React Native, en español, hablando directamente con la API con `Authorization: Bearer` y los tokens en el almacén cifrado del teléfono ([ADR 0017](docs/adr/0017-mobile-app.md)). Tiene Hoy, Proyectos, captura de gastos, ingresos, transferencias y tiempo, y el temporizador; Páginas, Finanzas, Tiempo y Ajustes aún son marcadores.
+
+```bash
+make up                                                            # PostgreSQL y Mailpit
+APP_HOST=0.0.0.0 cargo run                                         # API visible en la red local
+EXPO_PUBLIC_API_URL=http://192.168.1.20:8080 make mobile-start     # QR para Expo Go (usa tu IP)
+```
+
+El workflow [mobile.yml](.github/workflows/mobile.yml) comprueba tipos, lint y pruebas y deja un APK firmado con la clave de depuración como artefacto.
+
 ## Interfaz web
 
 La app web vive en [`web/`](web/README.md): Astro en modo servidor con islas React, Tailwind CSS 4, shadcn/ui y un cliente tipado generado desde el contrato OpenAPI. Es un **BFF** ([ADR 0014](docs/adr/0014-web-bff-and-session-cookies.md)): el navegador nunca ve un token; la sesión viaja en cookies `HttpOnly` y la web reenvía las llamadas a la API. Requisitos: Node 22.23+ (26 recomendado) y pnpm 12.
@@ -228,6 +240,7 @@ migrations/         migraciones SQL versionadas
 tests/              pruebas de integración
 docs/adr/           decisiones de arquitectura
 web/                interfaz web (Astro SSR + BFF), ver web/README.md
+mobile/             app Android (Expo), ver mobile/README.md
 ```
 
 Reglas de arquitectura: un módulo no lee tablas ajenas, los handlers no contienen lógica de negocio y todo `workspace_id` sale del extractor `WorkspaceCtx`. El detalle está en [docs/adr](docs/adr/README.md).
