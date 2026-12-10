@@ -10,8 +10,9 @@ Uso:
     python3 scripts/e2e/smoke.py --base-url http://localhost:8097 \
         [--mailpit-url http://localhost:8025]
 
-Variables equivalentes: E2E_BASE_URL, E2E_MAILPIT_URL. Sin Mailpit se omite el
-flujo de invitaciones. Sale con 1 si falla un paso o hay desajustes de contrato.
+Variables equivalentes: E2E_BASE_URL, E2E_MAILPIT_URL. Mailpit es obligatorio:
+sin el enlace del correo no se puede verificar ninguna cuenta (ADR 0015). Sale
+con 1 si falla un paso o hay desajustes de contrato.
 """
 
 from __future__ import annotations
@@ -19,11 +20,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 import time
 import traceback
-import urllib.parse
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -31,7 +30,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from client import API_PREFIX, Client, Response, wait_ready  # noqa: E402
+from client import API_PREFIX, Client, Response, mailpit_token, wait_ready  # noqa: E402
 from contract import ContractChecker  # noqa: E402
 
 PASSWORD = "correct horse battery staple"
@@ -46,9 +45,9 @@ class StepFailed(AssertionError):
 
 
 class Smoke:
-    def __init__(self, base_url: str, mailpit_url: str | None, verbose: bool) -> None:
+    def __init__(self, base_url: str, mailpit_url: str, verbose: bool) -> None:
         self.base_url = base_url.rstrip("/")
-        self.mailpit_url = mailpit_url.rstrip("/") if mailpit_url else None
+        self.mailpit_url = mailpit_url.rstrip("/")
         self.verbose = verbose
         self.contract: ContractChecker | None = None
         self.http = Client(self.base_url, on_response=self._on_response)
@@ -109,13 +108,25 @@ class Smoke:
 
     def register(self, label: str) -> dict[str, Any]:
         email = f"e2e-{label}-{self.run_id}@example.com"
-        out = self.call(
+        sent = self.call(
             "POST", "/auth/register",
             {"email": email, "password": PASSWORD, "display_name": f"E2E {label}"},
-            expect=201,
+            expect=202,
         )
+        self.eq("register answer", sent, {"status": "verification_sent"})
+        self.pending_login(email)
+        token = mailpit_token(self.mailpit_url, email, "/verificar?")
+        out = self.call("POST", "/auth/verify-email", {"token": token}, expect=200)
+        used = self.call("POST", "/auth/verify-email", {"token": token}, expect=422)
+        self.eq("used token code", used["error"]["code"], "VERIFICATION_TOKEN_INVALID")
         out["email"] = email
         return out
+
+    def pending_login(self, email: str) -> None:
+        """Antes de confirmar: solo la contraseña correcta revela que falta hacerlo."""
+        r = self.call("POST", "/auth/login", {"email": email, "password": PASSWORD}, expect=403)
+        self.eq("pending login code", r["error"]["code"], "EMAIL_NOT_VERIFIED")
+        self.call("POST", "/auth/login", {"email": email, "password": "wrong password!!"}, expect=401)
 
     def personal_workspace(self, token: str) -> str:
         page = self.call("GET", "/workspaces", token=token, expect=200)
@@ -135,10 +146,7 @@ class Smoke:
         self.step("economía del proyecto con transacciones vinculadas", self.t_economics)
         self.step("páginas, bloques, menciones, backlinks y búsqueda", self.t_pages)
         self.step("aislamiento entre usuarios", self.t_isolation)
-        if self.mailpit_url:
-            self.step("invitación por correo (Mailpit) y rol viewer", self.t_invitation)
-        else:
-            self.skipped.append("invitación por correo: sin --mailpit-url")
+        self.step("invitación por correo (Mailpit) y rol viewer", self.t_invitation)
         self.step("sobre de error y request_id", self.t_errors)
         self.step("cierre de sesión y reutilización de refresh token", self.t_logout)
         return 0
@@ -165,8 +173,13 @@ class Smoke:
     def t_identity(self) -> None:
         a = self.register("alice")
         self.ok("register returns tokens", a["tokens"]["access_token"] and a["tokens"]["refresh_token"])
-        self.call("POST", "/auth/register",
-                  {"email": a["email"], "password": PASSWORD, "display_name": "dup"}, expect=409)
+        # Repetir el registro o pedir otro enlace no revela que la cuenta existe.
+        for email in (a["email"], f"e2e-nadie-{self.run_id}@example.com"):
+            again = self.call("POST", "/auth/resend-verification", {"email": email}, expect=202)
+            self.eq("resend answer", again, {"status": "verification_sent"})
+        again = self.call("POST", "/auth/register",
+                          {"email": a["email"], "password": PASSWORD, "display_name": "dup"}, expect=202)
+        self.eq("duplicate register answer", again, {"status": "verification_sent"})
         self.call("POST", "/auth/login", {"email": a["email"], "password": "wrong password!!"}, expect=401)
         login = self.call("POST", "/auth/login", {"email": a["email"], "password": PASSWORD}, expect=200)
         self.eq("login user email", login["user"]["email"], a["email"])
@@ -616,7 +629,7 @@ class Smoke:
                         token=self.token, expect=201)
         invs = self.call("GET", f"{W}/invitations", token=self.token, expect=200)
         self.ok("invitation listed", any(i["id"] == inv["id"] for i in invs["data"]))
-        token = self.invitation_token(bob_email)
+        token = mailpit_token(self.mailpit_url, bob_email, "/invitations/accept?")
         tb = self.bob["tokens"]["access_token"]
         ws = self.call("POST", "/invitations/accept", {"token": token}, token=tb, expect=200)
         self.eq("accepted workspace", ws["id"], self.ws)
@@ -633,23 +646,6 @@ class Smoke:
         other = self.call("POST", f"{W}/invitations", {"email": f"nadie-{self.run_id}@example.com", "role": "editor"},
                           token=self.token, expect=201)
         self.call("DELETE", f"{W}/invitations/{other['id']}", token=self.token, expect=204)
-
-    def invitation_token(self, email: str) -> str:
-        """Busca el correo de invitación en Mailpit y extrae el token del enlace."""
-        assert self.mailpit_url
-        mp = Client(self.mailpit_url)
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            r = mp.request("GET", "/api/v1/search", query={"query": f"to:{email}"})
-            msgs = (r.body or {}).get("messages") or []
-            if msgs:
-                msg = mp.request("GET", f"/api/v1/message/{msgs[0]['ID']}").body
-                text = (msg.get("Text") or "") + (msg.get("HTML") or "")
-                m = re.search(r"token=([A-Za-z0-9_\-.%]+)", text)
-                self.ok("token in invitation email", m is not None, text[:300])
-                return urllib.parse.unquote(m.group(1))
-            time.sleep(0.5)
-        raise StepFailed(f"no invitation email for {email} in Mailpit")
 
     # ---------------------------------------------------------------- errores
     def t_errors(self) -> None:
@@ -688,7 +684,7 @@ class Smoke:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base-url", default=os.environ.get("E2E_BASE_URL", "http://localhost:8097"))
-    ap.add_argument("--mailpit-url", default=os.environ.get("E2E_MAILPIT_URL") or None)
+    ap.add_argument("--mailpit-url", default=os.environ.get("E2E_MAILPIT_URL") or "http://localhost:8025")
     ap.add_argument("--wait", type=float, default=float(os.environ.get("E2E_WAIT_SECONDS", "60")),
                     help="segundos de espera a /ready antes de empezar")
     ap.add_argument("--report", default=os.environ.get("E2E_REPORT"),
@@ -696,7 +692,7 @@ def main() -> int:
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
 
-    print(f"E2E contra {args.base_url}" + (f" (Mailpit {args.mailpit_url})" if args.mailpit_url else ""))
+    print(f"E2E contra {args.base_url} (Mailpit {args.mailpit_url})")
     smoke = Smoke(args.base_url, args.mailpit_url, args.verbose)
     try:
         wait_ready(args.base_url, args.wait)

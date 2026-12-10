@@ -17,7 +17,7 @@ use crate::api::rate_limit::AuthRateLimit;
 use crate::api::state::AppState;
 use crate::modules::identity::application::{
     self as identity, ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberView,
-    TokenPair, UserView, WorkspaceView,
+    Registration, TokenPair, UserView, VerificationSent, WorkspaceView,
 };
 use crate::modules::identity::domain::Role;
 use crate::shared::errors::AppError;
@@ -33,6 +33,20 @@ pub struct RegisterRequest {
     pub display_name: String,
     /// Zona horaria IANA del usuario y de su workspace personal; `UTC` por defecto.
     pub timezone: Option<String>,
+    /// Ruta relativa de la web a la que volver tras confirmar el correo (máximo
+    /// 512 caracteres); viaja en el enlace de verificación como `next`.
+    pub next: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct VerifyEmailRequest {
+    /// Valor del parámetro `token` del enlace de verificación.
+    pub token: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ResendVerificationRequest {
+    pub email: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -111,32 +125,92 @@ pub struct IdPath {
 
 // --------------------------------------------------------------- auth
 
-/// Crea una cuenta con email y contraseña y su workspace personal.
+/// Crea una cuenta con email y contraseña, pendiente de confirmar el correo.
+///
+/// Responde siempre lo mismo, exista o no el email: no permite averiguar qué
+/// cuentas hay. La sesión se obtiene con `POST /auth/verify-email`.
 #[utoipa::path(
     post, path = "/api/v1/auth/register", tag = "identity",
     request_body = RegisterRequest,
     responses(
+        (status = 202, description = "Check the email inbox to continue", body = VerificationSent),
+        (status = 422, description = "Invalid input"),
         (status = 429, description = "Too many requests; see the Retry-After header"),
-        (status = 201, description = "Account created", body = AuthOutcome),
-        (status = 409, description = "Email already registered"),
-        (status = 422, description = "Invalid input")
+        (status = 503, description = "Outgoing mail is not configured")
     )
 )]
 pub async fn register(
     State(state): State<AppState>,
     _limit: AuthRateLimit,
     ApiJson(body): ApiJson<RegisterRequest>,
-) -> Result<(StatusCode, Json<AuthOutcome>), AppError> {
-    let outcome = identity::register(
+) -> Result<(StatusCode, Json<VerificationSent>), AppError> {
+    require_mail(&state)?;
+    state.rate_limits.check_mail_email(&body.email)?;
+    identity::register(
         &state.db,
-        &state.auth,
-        &body.email,
-        &body.password,
-        &body.display_name,
-        body.timezone.as_deref(),
+        Registration {
+            email: &body.email,
+            password: &body.password,
+            display_name: &body.display_name,
+            timezone: body.timezone.as_deref(),
+            next: body.next.as_deref(),
+        },
     )
     .await?;
-    Ok((StatusCode::CREATED, Json(outcome)))
+    Ok((StatusCode::ACCEPTED, Json(VerificationSent::default())))
+}
+
+/// Confirma el email con el token del enlace e inicia sesión. El token es de un
+/// solo uso y caduca a las 24 horas.
+#[utoipa::path(
+    post, path = "/api/v1/auth/verify-email", tag = "identity",
+    request_body = VerifyEmailRequest,
+    responses(
+        (status = 200, description = "Email verified and signed in", body = AuthOutcome),
+        (status = 422, description = "VERIFICATION_TOKEN_INVALID: unknown, expired or already used"),
+        (status = 429, description = "Too many requests; see the Retry-After header")
+    )
+)]
+pub async fn verify_email(
+    State(state): State<AppState>,
+    _limit: AuthRateLimit,
+    ApiJson(body): ApiJson<VerifyEmailRequest>,
+) -> Result<Json<AuthOutcome>, AppError> {
+    Ok(Json(
+        identity::verify_email(&state.db, &state.auth, &body.token).await?,
+    ))
+}
+
+/// Envía otro enlace de verificación si la cuenta existe y sigue sin confirmar.
+/// La respuesta es siempre la misma.
+#[utoipa::path(
+    post, path = "/api/v1/auth/resend-verification", tag = "identity",
+    request_body = ResendVerificationRequest,
+    responses(
+        (status = 202, description = "A new link is sent if the account is pending", body = VerificationSent),
+        (status = 422, description = "Invalid input"),
+        (status = 429, description = "Too many requests; see the Retry-After header"),
+        (status = 503, description = "Outgoing mail is not configured")
+    )
+)]
+pub async fn resend_verification(
+    State(state): State<AppState>,
+    _limit: AuthRateLimit,
+    ApiJson(body): ApiJson<ResendVerificationRequest>,
+) -> Result<(StatusCode, Json<VerificationSent>), AppError> {
+    require_mail(&state)?;
+    state.rate_limits.check_mail_email(&body.email)?;
+    identity::resend_verification(&state.db, &body.email).await?;
+    Ok((StatusCode::ACCEPTED, Json(VerificationSent::default())))
+}
+
+/// Sin correo no hay forma de verificar: se rechaza antes de crear nada.
+fn require_mail(state: &AppState) -> Result<(), AppError> {
+    if state.mailer.is_enabled() {
+        Ok(())
+    } else {
+        Err(AppError::Unavailable { dependency: "mail" })
+    }
 }
 
 /// Inicia sesión con email y contraseña.
@@ -146,7 +220,8 @@ pub async fn register(
     responses(
         (status = 429, description = "Too many requests; see the Retry-After header"),
         (status = 200, description = "Signed in", body = AuthOutcome),
-        (status = 401, description = "Invalid credentials")
+        (status = 401, description = "Invalid credentials"),
+        (status = 403, description = "EMAIL_NOT_VERIFIED: right password, email not confirmed yet")
     )
 )]
 pub async fn login(
@@ -464,9 +539,7 @@ pub async fn create_invitation(
     ctx: WorkspaceCtx,
     ApiJson(body): ApiJson<CreateInvitationRequest>,
 ) -> Result<(StatusCode, Json<InvitationView>), AppError> {
-    if !state.mailer.is_enabled() {
-        return Err(AppError::Unavailable { dependency: "mail" });
-    }
+    require_mail(&state)?;
     ctx.require(Role::Admin)?;
     let inviter = ctx.require_user()?;
     let created = identity::create_invitation(
@@ -619,6 +692,11 @@ pub async fn revoke_api_key(
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/auth/register", post(register))
+        .route("/api/v1/auth/verify-email", post(verify_email))
+        .route(
+            "/api/v1/auth/resend-verification",
+            post(resend_verification),
+        )
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/refresh", post(refresh))
         .route("/api/v1/auth/logout", post(logout))

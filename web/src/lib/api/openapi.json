@@ -116,6 +116,9 @@
           "401": {
             "description": "Invalid credentials"
           },
+          "403": {
+            "description": "EMAIL_NOT_VERIFIED: right password, email not confirmed yet"
+          },
           "429": {
             "description": "Too many requests; see the Retry-After header"
           }
@@ -188,7 +191,8 @@
         "tags": [
           "identity"
         ],
-        "summary": "Crea una cuenta con email y contraseña y su workspace personal.",
+        "summary": "Crea una cuenta con email y contraseña, pendiente de confirmar el correo.",
+        "description": "Responde siempre lo mismo, exista o no el email: no permite averiguar qué\ncuentas hay. La sesión se obtiene con `POST /auth/verify-email`.",
         "operationId": "register",
         "requestBody": {
           "content": {
@@ -201,8 +205,88 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": "Account created",
+          "202": {
+            "description": "Check the email inbox to continue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationSent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Too many requests; see the Retry-After header"
+          },
+          "503": {
+            "description": "Outgoing mail is not configured"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/resend-verification": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Envía otro enlace de verificación si la cuenta existe y sigue sin confirmar.\nLa respuesta es siempre la misma.",
+        "operationId": "resend_verification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendVerificationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "A new link is sent if the account is pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationSent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input"
+          },
+          "429": {
+            "description": "Too many requests; see the Retry-After header"
+          },
+          "503": {
+            "description": "Outgoing mail is not configured"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/verify-email": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Confirma el email con el token del enlace e inicia sesión. El token es de un\nsolo uso y caduca a las 24 horas.",
+        "operationId": "verify_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Email verified and signed in",
             "content": {
               "application/json": {
                 "schema": {
@@ -211,11 +295,8 @@
               }
             }
           },
-          "409": {
-            "description": "Email already registered"
-          },
           "422": {
-            "description": "Invalid input"
+            "description": "VERIFICATION_TOKEN_INVALID: unknown, expired or already used"
           },
           "429": {
             "description": "Too many requests; see the Retry-After header"
@@ -8777,6 +8858,13 @@
           "email": {
             "type": "string"
           },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ruta relativa de la web a la que volver tras confirmar el correo (máximo\n512 caracteres); viaja en el enlace de verificación como `next`."
+          },
           "password": {
             "type": "string",
             "description": "Entre 12 y 128 caracteres."
@@ -8787,6 +8875,17 @@
               "null"
             ],
             "description": "Zona horaria IANA del usuario y de su workspace personal; `UTC` por defecto."
+          }
+        }
+      },
+      "ResendVerificationRequest": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
           }
         }
       },
@@ -9757,6 +9856,32 @@
           "timezone": {
             "type": "string",
             "description": "Zona horaria IANA."
+          }
+        }
+      },
+      "VerificationSent": {
+        "type": "object",
+        "description": "Respuesta de registrarse o pedir otro enlace. Es la misma exista o no la\ncuenta: nada en ella permite saber qué emails están registrados.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Siempre `verification_sent`.",
+            "example": "verification_sent"
+          }
+        }
+      },
+      "VerifyEmailRequest": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Valor del parámetro `token` del enlace de verificación."
           }
         }
       },

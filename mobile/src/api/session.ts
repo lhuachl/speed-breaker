@@ -1,5 +1,5 @@
 /**
- * La sesión del móvil: tokens `Bearer` contra la API, sin BFF (ADR 0016).
+ * La sesión del móvil: tokens `Bearer` contra la API, sin BFF (ADR 0017).
  *
  * El refresh token rota en cada uso y **reutilizar uno viejo revoca toda la
  * familia** (ADR 0006). Por eso solo hay un refresco en vuelo a la vez: las

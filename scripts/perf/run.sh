@@ -18,6 +18,7 @@ cd "$ROOT"
 export E2E_IMAGE="${E2E_IMAGE:-speed-breaker:e2e}"
 export E2E_PORT="${E2E_PORT:-8097}"
 export E2E_PROJECT="${E2E_PROJECT:-speed-breaker-perf}"
+export E2E_MAILPIT_PORT="${E2E_MAILPIT_PORT:-58025}"
 BASE_URL="http://localhost:$E2E_PORT"
 COMPOSE=(docker compose -f scripts/e2e/compose.yml -f scripts/perf/compose.perf.yml)
 OUT=reports/perf
@@ -59,7 +60,8 @@ echo "==> Levantando el entorno ($E2E_PROJECT)"
 psql_db() { "${COMPOSE[@]}" exec -T db psql -U speed -d speed_breaker -v ON_ERROR_STOP=1 -Atc "$1"; }
 
 echo "==> Seed (escala ${PERF_SCALE:-1})"
-"$E2E_PYTHON" scripts/perf/seed.py --base-url "$BASE_URL" --state "$OUT/state.json"
+"$E2E_PYTHON" scripts/perf/seed.py --base-url "$BASE_URL" --state "$OUT/state.json" \
+    --mailpit-url "http://localhost:$E2E_MAILPIT_PORT"
 
 # Estadísticas frescas: el planificador y pg_stat_statements solo ven la medición.
 psql_db "VACUUM ANALYZE" >/dev/null

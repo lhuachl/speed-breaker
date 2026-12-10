@@ -1,6 +1,6 @@
 # Speed-Breaker para Android
 
-App en español hecha con Expo (SDK 58) y React Native. Habla directamente con la API `/api/v1` con `Authorization: Bearer` ([ADR 0016](../docs/adr/0016-mobile-app.md)). Es un proyecto aparte de `web/`, con su propio `package.json`. Solo Android: la plataforma `web` existe para pruebas visuales de desarrollo.
+App en español hecha con Expo (SDK 58) y React Native. Habla directamente con la API `/api/v1` con `Authorization: Bearer` ([ADR 0017](../docs/adr/0017-mobile-app.md)). Es un proyecto aparte de `web/`, con su propio `package.json`. Solo Android: la plataforma `web` existe para pruebas visuales de desarrollo.
 
 Requisitos: Node 22.13+ (26 recomendado) y pnpm 12.
 

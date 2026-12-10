@@ -1,4 +1,4 @@
-# App Android (mobile/, ADR 0016): tipos, lint, pruebas y un APK de release
+# App Android (mobile/, ADR 0017): tipos, lint, pruebas y un APK de release
 # firmado con la clave de depuración que genera Expo, como artefacto. Sin
 # secretos ni servicios externos; no publica en ninguna tienda.
 name: Mobile

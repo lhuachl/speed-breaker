@@ -40,19 +40,6 @@ async fn register_creates_exactly_one_personal_workspace(db: PgPool) {
 }
 
 #[sqlx::test]
-async fn duplicate_email_is_a_conflict(db: PgPool) {
-    register(&db, "dup@example.com").await;
-    let (status, body) = Client::new(&db)
-        .post(
-            "/api/v1/auth/register",
-            json!({ "email": "DUP@example.com", "password": PASSWORD, "display_name": "Other" }),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(body["error"]["code"], "CONFLICT");
-}
-
-#[sqlx::test]
 async fn login_rejects_wrong_password_and_unknown_email_the_same_way(db: PgPool) {
     register(&db, "carol@example.com").await;
     let client = Client::new(&db);

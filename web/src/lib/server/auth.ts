@@ -11,18 +11,15 @@ interface AuthOutcome {
 /** Campos que acepta cada ruta de autenticación; el resto se descarta. */
 const ALLOWED_FIELDS = {
 	"auth/login": ["email", "password"],
-	"auth/register": ["display_name", "email", "password", "timezone"],
+	"auth/register": ["display_name", "email", "password", "timezone", "next"],
+	"auth/verify-email": ["token"],
+	"auth/resend-verification": ["email"],
 } as const;
 
-/**
- * Registro o login contra la API. Si sale bien, guarda los tokens en cookies y
- * responde solo `{ user }`: los tokens nunca llegan al navegador. Los errores
- * de la API (422, 401, 409, 429) se devuelven tal cual, con su sobre común.
- */
-export async function authenticate(
-	ctx: APIContext,
-	route: keyof typeof ALLOWED_FIELDS,
-): Promise<Response> {
+type AuthRoute = keyof typeof ALLOWED_FIELDS;
+
+/** Envía a la API solo los campos permitidos del cuerpo JSON de la petición. */
+async function callAuth(ctx: APIContext, route: AuthRoute): Promise<Response> {
 	let input: Record<string, unknown>;
 	try {
 		input = (await ctx.request.json()) as Record<string, unknown>;
@@ -38,9 +35,8 @@ export async function authenticate(
 	headers.set("content-type", "application/json");
 	headers.set("accept", "application/json");
 
-	let upstream: Response;
 	try {
-		upstream = await fetch(`${serverConfig().apiUrl}/api/v1/${route}`, {
+		return await fetch(`${serverConfig().apiUrl}/api/v1/${route}`, {
 			method: "POST",
 			headers,
 			body: JSON.stringify(payload),
@@ -52,7 +48,30 @@ export async function authenticate(
 			"The API is not reachable.",
 		);
 	}
+}
 
+/**
+ * Registro y reenvío: no abren sesión. La respuesta de la API (la misma exista o
+ * no la cuenta, o su sobre de error) vuelve tal cual.
+ */
+export async function relayAuth(
+	ctx: APIContext,
+	route: "auth/register" | "auth/resend-verification",
+): Promise<Response> {
+	const upstream = await callAuth(ctx, route);
+	return relayResponse(upstream, await upstream.arrayBuffer());
+}
+
+/**
+ * Login o verificación del correo. Si sale bien, guarda los tokens en cookies y
+ * responde solo `{ user }`: los tokens nunca llegan al navegador. Los errores
+ * de la API (422, 401, 403, 429) se devuelven tal cual, con su sobre común.
+ */
+export async function authenticate(
+	ctx: APIContext,
+	route: "auth/login" | "auth/verify-email",
+): Promise<Response> {
+	const upstream = await callAuth(ctx, route);
 	if (!upstream.ok) {
 		return relayResponse(upstream, await upstream.arrayBuffer());
 	}

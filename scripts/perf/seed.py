@@ -35,7 +35,7 @@ from typing import Any, Callable, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "e2e"))
 
-from client import API_PREFIX, Client, wait_ready  # noqa: E402
+from client import API_PREFIX, Client, mailpit_token, wait_ready  # noqa: E402
 
 PASSWORD = "perf password 0123456789"
 CURRENCIES = ("USD", "BOB", "EUR")
@@ -50,7 +50,8 @@ WORDS = (
 
 
 class Seeder:
-    def __init__(self, base_url: str, scale: float, workers: int, rng_seed: int) -> None:
+    def __init__(self, base_url: str, mailpit_url: str, scale: float, workers: int, rng_seed: int) -> None:
+        self.mailpit_url = mailpit_url
         self.http = Client(base_url, timeout=60)
         self.scale = scale
         self.workers = workers
@@ -127,8 +128,13 @@ class Seeder:
         email = f"perf-{uuid.uuid4().hex[:8]}@example.com"
         r = self.http.request("POST", API_PREFIX + "/auth/register",
                               {"email": email, "password": PASSWORD, "display_name": "Perf"})
-        if r.status != 201:
+        if r.status != 202:
             raise RuntimeError(f"register -> {r.status}: {r.raw[:300]!r}")
+        # Como una persona: abre el enlace de verificación que llega a Mailpit.
+        link_token = mailpit_token(self.mailpit_url, email, "/verificar?")
+        r = self.http.request("POST", API_PREFIX + "/auth/verify-email", {"token": link_token})
+        if r.status != 200:
+            raise RuntimeError(f"verify-email -> {r.status}: {r.raw[:300]!r}")
         self.token, self.refresh = r.body["tokens"]["access_token"], r.body["tokens"]["refresh_token"]
         self._token_at = time.monotonic()
         ws = self.call("POST", "/workspaces", {"name": "Perf"})["id"]
@@ -294,6 +300,9 @@ class Seeder:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base-url", default=os.environ.get("PERF_BASE_URL", "http://localhost:8097"))
+    ap.add_argument("--mailpit-url",
+                    default=os.environ.get("PERF_MAILPIT_URL", "http://localhost:58025"),
+                    help="Mailpit del que se lee el enlace de verificación del usuario")
     ap.add_argument("--scale", type=float, default=float(os.environ.get("PERF_SCALE", "1")))
     ap.add_argument("--workers", type=int, default=int(os.environ.get("PERF_SEED_WORKERS", "16")))
     ap.add_argument("--seed", type=int, default=20261203, help="semilla aleatoria (reproducible)")
@@ -301,7 +310,7 @@ def main() -> int:
     args = ap.parse_args()
 
     wait_ready(args.base_url, 120)
-    seeder = Seeder(args.base_url, args.scale, args.workers, args.seed)
+    seeder = Seeder(args.base_url, args.mailpit_url, args.scale, args.workers, args.seed)
     state = seeder.run()
     path = Path(args.state)
     path.parent.mkdir(parents=True, exist_ok=True)

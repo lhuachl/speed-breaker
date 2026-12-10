@@ -15,6 +15,8 @@ pub struct UserRow {
     pub password_hash: Option<String>,
     pub timezone: String,
     pub created_at: DateTime<Utc>,
+    /// `NULL` mientras el correo no esté confirmado.
+    pub email_verified_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -110,7 +112,7 @@ pub async fn find_user_by_email(
     email: &str,
 ) -> sqlx::Result<Option<UserRow>> {
     sqlx::query_as::<_, UserRow>(
-        "SELECT id, email, display_name, password_hash, timezone, created_at
+        "SELECT id, email, display_name, password_hash, timezone, created_at, email_verified_at
          FROM users WHERE email = $1",
     )
     .bind(email)
@@ -120,7 +122,7 @@ pub async fn find_user_by_email(
 
 pub async fn find_user(exec: impl PgExecutor<'_>, id: Uuid) -> sqlx::Result<Option<UserRow>> {
     sqlx::query_as::<_, UserRow>(
-        "SELECT id, email, display_name, password_hash, timezone, created_at
+        "SELECT id, email, display_name, password_hash, timezone, created_at, email_verified_at
          FROM users WHERE id = $1",
     )
     .bind(id)
@@ -128,23 +130,97 @@ pub async fn find_user(exec: impl PgExecutor<'_>, id: Uuid) -> sqlx::Result<Opti
     .await
 }
 
-pub async fn insert_user(
+/// Crea el usuario salvo que el email ya exista; devuelve `false` en ese caso.
+/// Dos registros simultáneos del mismo email no fallan: el segundo espera al
+/// primero y obtiene `false`.
+pub async fn insert_user_if_absent(
     exec: impl PgExecutor<'_>,
     id: Uuid,
     email: &str,
     display_name: &str,
     password_hash: Option<&str>,
     timezone: Option<&str>,
-) -> sqlx::Result<()> {
+    email_verified_at: Option<DateTime<Utc>>,
+) -> sqlx::Result<bool> {
     sqlx::query(
-        "INSERT INTO users (id, email, display_name, password_hash, timezone)
-         VALUES ($1, $2, $3, $4, COALESCE($5, 'UTC'))",
+        "INSERT INTO users (id, email, display_name, password_hash, timezone, email_verified_at)
+         VALUES ($1, $2, $3, $4, COALESCE($5, 'UTC'), $6)
+         ON CONFLICT (email) DO NOTHING",
     )
     .bind(id)
     .bind(email)
     .bind(display_name)
     .bind(password_hash)
     .bind(timezone)
+    .bind(email_verified_at)
+    .execute(exec)
+    .await
+    .map(|r| r.rows_affected() == 1)
+}
+
+/// Como [`find_user_by_email`], bloqueando la fila hasta el fin de la transacción.
+pub async fn lock_user_by_email(
+    exec: impl PgExecutor<'_>,
+    email: &str,
+) -> sqlx::Result<Option<UserRow>> {
+    sqlx::query_as::<_, UserRow>(
+        "SELECT id, email, display_name, password_hash, timezone, created_at, email_verified_at
+         FROM users WHERE email = $1 FOR UPDATE",
+    )
+    .bind(email)
+    .fetch_optional(exec)
+    .await
+}
+
+/// Bloquea la fila de un usuario aún sin verificar; `false` si no existe o ya lo está.
+pub async fn lock_unverified_user(exec: impl PgExecutor<'_>, id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM users WHERE id = $1 AND email_verified_at IS NULL FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(exec)
+    .await
+    .map(|row| row.is_some())
+}
+
+/// Un nuevo registro sobre una cuenta sin verificar: gana el último.
+pub async fn replace_unverified_profile(
+    exec: impl PgExecutor<'_>,
+    id: Uuid,
+    display_name: &str,
+    password_hash: &str,
+    timezone: Option<&str>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE users
+         SET display_name = $2, password_hash = $3, timezone = COALESCE($4, 'UTC'),
+             updated_at = now()
+         WHERE id = $1 AND email_verified_at IS NULL",
+    )
+    .bind(id)
+    .bind(display_name)
+    .bind(password_hash)
+    .bind(timezone)
+    .execute(exec)
+    .await
+    .map(|_| ())
+}
+
+/// Marca el correo como confirmado y fija la contraseña (`None`: la cuenta
+/// queda sin ella).
+pub async fn mark_email_verified(
+    exec: impl PgExecutor<'_>,
+    id: Uuid,
+    password_hash: Option<&str>,
+    now: DateTime<Utc>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE users SET email_verified_at = $3, password_hash = $2, updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(password_hash)
+    .bind(now)
     .execute(exec)
     .await
     .map(|_| ())
@@ -162,7 +238,7 @@ pub async fn update_user(
              timezone = COALESCE($3, timezone),
              updated_at = now()
          WHERE id = $1
-         RETURNING id, email, display_name, password_hash, timezone, created_at",
+         RETURNING id, email, display_name, password_hash, timezone, created_at, email_verified_at",
     )
     .bind(id)
     .bind(display_name)
@@ -778,6 +854,136 @@ pub async fn purge_expired_sessions(
 ) -> sqlx::Result<u64> {
     sqlx::query("DELETE FROM sessions WHERE expires_at < $1")
         .bind(expired_before)
+        .execute(exec)
+        .await
+        .map(|r| r.rows_affected())
+}
+
+// ---------------------------------------------------- verificación de email
+
+#[derive(Debug, Clone, FromRow)]
+pub struct VerificationEmailRow {
+    pub email: String,
+    pub next_path: Option<String>,
+    pub expires_at: DateTime<Utc>,
+}
+
+pub async fn insert_verification(
+    exec: impl PgExecutor<'_>,
+    id: Uuid,
+    user_id: Uuid,
+    token_hash: &str,
+    password_hash: &str,
+    next_path: Option<&str>,
+    expires_at: DateTime<Utc>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO email_verifications
+             (id, user_id, token_hash, password_hash, next_path, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(id)
+    .bind(user_id)
+    .bind(token_hash)
+    .bind(password_hash)
+    .bind(next_path)
+    .bind(expires_at)
+    .execute(exec)
+    .await
+    .map(|_| ())
+}
+
+/// `next` del enlace más reciente del usuario, para conservarlo al reenviar.
+pub async fn latest_verification_next(
+    exec: impl PgExecutor<'_>,
+    user_id: Uuid,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar::<_, Option<String>>(
+        "SELECT next_path FROM email_verifications
+         WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(exec)
+    .await
+    .map(Option::flatten)
+}
+
+/// Datos del correo de un enlace pendiente: vigente y de un usuario sin verificar.
+pub async fn find_verification_for_email(
+    exec: impl PgExecutor<'_>,
+    id: Uuid,
+    now: DateTime<Utc>,
+) -> sqlx::Result<Option<VerificationEmailRow>> {
+    sqlx::query_as::<_, VerificationEmailRow>(
+        "SELECT u.email, v.next_path, v.expires_at
+         FROM email_verifications v
+         JOIN users u ON u.id = v.user_id
+         WHERE v.id = $1 AND v.expires_at > $2 AND u.email_verified_at IS NULL",
+    )
+    .bind(id)
+    .bind(now)
+    .fetch_optional(exec)
+    .await
+}
+
+pub async fn set_verification_token_hash(
+    exec: impl PgExecutor<'_>,
+    id: Uuid,
+    token_hash: &str,
+) -> sqlx::Result<u64> {
+    sqlx::query("UPDATE email_verifications SET token_hash = $2 WHERE id = $1")
+        .bind(id)
+        .bind(token_hash)
+        .execute(exec)
+        .await
+        .map(|r| r.rows_affected())
+}
+
+pub async fn find_verification_user(
+    exec: impl PgExecutor<'_>,
+    token_hash: &str,
+    now: DateTime<Utc>,
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT user_id FROM email_verifications WHERE token_hash = $1 AND expires_at > $2",
+    )
+    .bind(token_hash)
+    .bind(now)
+    .fetch_optional(exec)
+    .await
+}
+
+/// Consume el token y devuelve el hash de contraseña ligado a él. `None` si
+/// otra petición lo consumió antes.
+pub async fn consume_verification(
+    exec: impl PgExecutor<'_>,
+    token_hash: &str,
+) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar::<_, String>(
+        "DELETE FROM email_verifications WHERE token_hash = $1 RETURNING password_hash",
+    )
+    .bind(token_hash)
+    .fetch_optional(exec)
+    .await
+}
+
+pub async fn delete_user_verifications(
+    exec: impl PgExecutor<'_>,
+    user_id: Uuid,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM email_verifications WHERE user_id = $1")
+        .bind(user_id)
+        .execute(exec)
+        .await
+        .map(|_| ())
+}
+
+pub async fn purge_expired_verifications(
+    exec: impl PgExecutor<'_>,
+    now: DateTime<Utc>,
+) -> sqlx::Result<u64> {
+    sqlx::query("DELETE FROM email_verifications WHERE expires_at <= $1")
+        .bind(now)
         .execute(exec)
         .await
         .map(|r| r.rows_affected())

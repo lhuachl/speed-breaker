@@ -29,6 +29,15 @@ pub enum AppError {
     /// Autenticado, pero sin permiso para la operación (403).
     Forbidden,
 
+    #[error("the email address has not been verified yet")]
+    /// Credenciales correctas de una cuenta sin confirmar su correo (403).
+    EmailNotVerified,
+
+    #[error("the verification link is invalid or has expired")]
+    /// Token de verificación desconocido, caducado o ya usado (422). No se
+    /// distingue entre los tres casos.
+    VerificationTokenInvalid,
+
     #[error("the resource is in a conflicting state")]
     /// El recurso está en un estado incompatible con la operación (409).
     Conflict {
@@ -92,6 +101,10 @@ pub enum ErrorCode {
     Forbidden,
     /// `CONFLICT` (409).
     Conflict,
+    /// `EMAIL_NOT_VERIFIED` (403).
+    EmailNotVerified,
+    /// `VERIFICATION_TOKEN_INVALID` (422).
+    VerificationTokenInvalid,
     /// `IDEMPOTENCY_KEY_REUSED` (422).
     IdempotencyKeyReused,
     /// `REQUEST_TIMEOUT` (408).
@@ -114,6 +127,8 @@ impl ErrorCode {
             Self::Unauthenticated => "UNAUTHENTICATED",
             Self::Forbidden => "FORBIDDEN",
             Self::Conflict => "CONFLICT",
+            Self::EmailNotVerified => "EMAIL_NOT_VERIFIED",
+            Self::VerificationTokenInvalid => "VERIFICATION_TOKEN_INVALID",
             Self::IdempotencyKeyReused => "IDEMPOTENCY_KEY_REUSED",
             Self::RequestTimeout => "REQUEST_TIMEOUT",
             Self::RateLimited => "RATE_LIMITED",
@@ -132,6 +147,8 @@ impl AppError {
             Self::Validation { .. } => ErrorCode::ValidationFailed,
             Self::Unauthenticated => ErrorCode::Unauthenticated,
             Self::Forbidden => ErrorCode::Forbidden,
+            Self::EmailNotVerified => ErrorCode::EmailNotVerified,
+            Self::VerificationTokenInvalid => ErrorCode::VerificationTokenInvalid,
             Self::Conflict { .. } | Self::ConflictWith { .. } => ErrorCode::Conflict,
             Self::IdempotencyKeyReused => ErrorCode::IdempotencyKeyReused,
             Self::Timeout => ErrorCode::RequestTimeout,

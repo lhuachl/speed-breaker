@@ -7,6 +7,7 @@ import { errorEnvelope, getJson } from "@/lib/server/upstream";
 const PUBLIC_PATHS = new Set([
 	"/entrar",
 	"/registro",
+	"/verificar",
 	"/invitations/accept",
 	"/404",
 	"/favicon.svg",

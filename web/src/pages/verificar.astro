@@ -1,0 +1,15 @@
+---
+// Enlace de los correos de verificación de la API:
+// `${APP_BASE_URL}/verificar?token=…[&next=…]` (ADR 0015).
+import { VerifyEmail } from "@/features/auth/VerifyEmail";
+import AuthLayout from "@/layouts/AuthLayout.astro";
+import { safeNext } from "@/lib/routes";
+
+const token = Astro.url.searchParams.get("token");
+const raw = Astro.url.searchParams.get("next");
+const next = raw ? safeNext(raw, "") || null : null;
+---
+
+<AuthLayout title="Confirmar correo">
+	<VerifyEmail client:load token={token} next={next} />
+</AuthLayout>

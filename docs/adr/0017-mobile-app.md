@@ -1,4 +1,4 @@
-# ADR 0016: App Android con Expo que habla directamente con la API
+# ADR 0017: App Android con Expo que habla directamente con la API
 
 Estado: aceptado
 
