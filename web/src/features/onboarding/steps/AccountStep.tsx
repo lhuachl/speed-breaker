@@ -36,7 +36,7 @@ const AMOUNT = /^-?\d{1,15}([.,]\d{1,18})?$/;
  * adónde llegar. Se puede saltar sin perder nada.
  */
 export function AccountStep(props: StepProps) {
-	const { ws, update, onDone } = props;
+	const { ws, completeStep, onDone } = props;
 	const id = useId();
 	const client = useQueryClient();
 	const working = workingCurrencies(props);
@@ -76,10 +76,7 @@ export function AccountStep(props: StepProps) {
 	];
 
 	const skip = () => {
-		update((s) => ({
-			...s,
-			accountSkipped: { ...s.accountSkipped, [ws]: true },
-		}));
+		completeStep("account");
 		onDone();
 	};
 

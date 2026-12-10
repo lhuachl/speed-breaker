@@ -1,4 +1,5 @@
 import {
+	keepPreviousData,
 	useInfiniteQuery,
 	useMutation,
 	useQueries,
@@ -174,36 +175,19 @@ export function useNetWorth(ws: string, target: string | null) {
 	});
 }
 
-function cashflowQuery(ws: string, from: string, to: string) {
-	return {
+/**
+ * Ingresos, gastos y neto por divisa y mes local, entre dos meses `YYYY-MM`
+ * incluidos, con los totales de la serie: una sola petición.
+ */
+export function useMonthlyCashflow(ws: string, from: string, to: string) {
+	return useQuery({
 		queryKey: financeKeys.cashflow(ws, from, to),
 		queryFn: () =>
 			unwrap(
-				api.GET("/workspaces/{workspace_id}/finance/cashflow", {
+				api.GET("/workspaces/{workspace_id}/finance/cashflow/monthly", {
 					params: { path: WS(ws), query: { from, to } },
 				}),
 			),
-	};
-}
-
-export function useCashflow(
-	ws: string,
-	from: string | null,
-	to: string | null,
-) {
-	return useQuery({
-		...cashflowQuery(ws, from ?? "", to ?? ""),
-		enabled: Boolean(from && to),
-	});
-}
-
-/** Un `GET /cashflow` por mes (días locales del workspace: `to` se incluye entero). */
-export function useMonthlyCashflow(
-	ws: string,
-	months: { from: string; to: string }[],
-) {
-	return useQueries({
-		queries: months.map((month) => cashflowQuery(ws, month.from, month.to)),
 	});
 }
 
@@ -256,34 +240,39 @@ export function useExchangeRates(ws: string) {
 	});
 }
 
+/** La API admite hasta 200 transacciones por consulta de vínculos. */
+const LOOKUP_BATCH = 200;
+
 /**
- * Proyecto de cada transacción vinculada. La API solo lista los vínculos desde
- * el proyecto (`GET /projects/{id}/transactions`), así que se componen todos:
- * una consulta por proyecto. Suficiente para el MVP (pocos proyectos).
+ * Proyecto de cada una de las transacciones dadas que tenga vínculo, y los
+ * proyectos del workspace para pintarlo con su nombre y tinta.
  */
-export function useProjectLinks(ws: string) {
+export function useProjectLinks(ws: string, transactionIds: string[]) {
 	const projects = useProjects(ws);
-	const ids = (projects.data ?? []).map((p) => p.id);
+	const ids = [...new Set(transactionIds)];
 	const query = useQuery({
 		queryKey: [...financeKeys.projectLinks(ws), ids],
-		enabled: projects.isSuccess,
+		enabled: ids.length > 0,
+		// Al cargar más movimientos, los ya pintados conservan su proyecto.
+		placeholderData: keepPreviousData,
 		queryFn: async () => {
-			const pairs = await Promise.all(
-				ids.map(async (projectId) => {
-					const links = await fetchAllPages((cursor) =>
-						unwrap(
-							api.GET("/workspaces/{workspace_id}/projects/{id}/transactions", {
-								params: {
-									path: { ...WS(ws), id: projectId },
-									query: { limit: 100, ...(cursor ? { cursor } : {}) },
-								},
-							}),
-						),
-					);
-					return links.map((link) => [link.transaction.id, projectId] as const);
-				}),
+			const batches: string[][] = [];
+			for (let at = 0; at < ids.length; at += LOOKUP_BATCH) {
+				batches.push(ids.slice(at, at + LOOKUP_BATCH));
+			}
+			const links = await Promise.all(
+				batches.map((batch) =>
+					unwrap(
+						api.POST("/workspaces/{workspace_id}/project-transactions/lookup", {
+							params: { path: WS(ws) },
+							body: { transaction_ids: batch },
+						}),
+					),
+				),
 			);
-			return new Map<string, string>(pairs.flat());
+			return new Map(
+				links.flat().map((link) => [link.transaction_id, link.project_id]),
+			);
 		},
 	});
 	return { ...query, projects: projects.data ?? [] };

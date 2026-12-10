@@ -107,8 +107,8 @@ export function CapacityBar({
 								</span>
 							</div>
 							<p className="text-xs text-paper-3">
-								Ajuste personal: se guarda en este navegador, no en el
-								workspace.
+								Ajuste personal para este workspace: te acompaña en cualquier
+								dispositivo.
 							</p>
 						</div>
 					</PopoverContent>

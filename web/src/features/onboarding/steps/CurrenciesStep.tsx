@@ -14,6 +14,8 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useUpdateWorkspace } from "@/features/settings/hooks";
+import { canAdminister, type Role } from "@/features/settings/roles";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { api, type Schema, unwrap } from "@/lib/api/client";
 import { type DescribedError, describeError } from "@/lib/errors";
@@ -37,28 +39,39 @@ const CODE = /^[A-Z][A-Z0-9_]{2,15}$/;
  * cuentas. Nunca se mezclan ni se convierten sin un tipo de cambio registrado.
  */
 export function CurrenciesStep(props: StepProps) {
-	const { ws, update, onDone } = props;
+	const { ws, workspace, completeStep, onDone } = props;
 	const currencies = useCurrencies(ws);
+	const save = useUpdateWorkspace(ws);
 	const [selected, setSelected] = useState<string[]>(() =>
 		workingCurrencies(props),
 	);
 	const [adding, setAdding] = useState(false);
 
-	const toggle = (code: string) =>
-		setSelected((current) =>
-			current.includes(code)
-				? current.filter((c) => c !== code)
-				: [...current, code],
+	if (!canAdminister(workspace.role as Role | null)) {
+		const chosen = workingCurrencies(props);
+		return (
+			<div className="flex flex-col gap-4">
+				<p className="max-w-[62ch] text-paper-2">
+					{chosen.length > 0
+						? `En este workspace se trabaja en ${chosen.join(", ")}. `
+						: "Este workspace aún no tiene divisas de trabajo. "}
+					Las elige un admin en Ajustes; puedes usar cualquier divisa al
+					registrar algo.
+				</p>
+				<Button
+					className="self-start"
+					onClick={() => {
+						completeStep("currencies");
+						onDone();
+					}}
+				>
+					Entendido
+				</Button>
+			</div>
 		);
-
-	const save = () => {
-		update((s) => ({ ...s, currencies: { ...s.currencies, [ws]: selected } }));
-		onDone();
-	};
+	}
 
 	const list = currencies.data ?? [];
-	const fiat = list.filter((c) => c.kind === "fiat");
-	const own = list.filter((c) => c.custom);
 
 	return (
 		<div className="flex flex-col gap-5">
@@ -80,20 +93,11 @@ export function CurrenciesStep(props: StepProps) {
 					<Skeleton className="h-11 w-44" />
 				</div>
 			) : (
-				<fieldset className="flex flex-col gap-3">
-					<legend className="mb-2 text-sm font-medium">Catálogo global</legend>
-					<CurrencyChoices items={fiat} selected={selected} onToggle={toggle} />
-					{own.length > 0 ? (
-						<>
-							<p className="mt-2 text-sm font-medium">De este workspace</p>
-							<CurrencyChoices
-								items={own}
-								selected={selected}
-								onToggle={toggle}
-							/>
-						</>
-					) : null}
-				</fieldset>
+				<CurrencyPicker
+					currencies={list}
+					selected={selected}
+					onChange={setSelected}
+				/>
 			)}
 
 			{adding ? (
@@ -117,25 +121,65 @@ export function CurrenciesStep(props: StepProps) {
 			)}
 
 			<div className="flex flex-col gap-2">
+				<FormError
+					error={
+						save.error ? describeError(save.error, "settings.workspace") : null
+					}
+				/>
 				<Button
-					onClick={save}
-					disabled={selected.length === 0}
+					onClick={() =>
+						save.mutate({ working_currencies: selected }, { onSuccess: onDone })
+					}
+					disabled={selected.length === 0 || save.isPending}
 					className="self-start"
 				>
-					{selected.length > 1
-						? `Usar estas ${selected.length} divisas`
-						: "Usar esta divisa"}
+					{save.isPending
+						? "Guardando…"
+						: selected.length > 1
+							? `Usar estas ${selected.length} divisas`
+							: "Usar esta divisa"}
 				</Button>
 				{selected.length === 0 ? (
 					<p className="text-xs text-paper-3">Elige al menos una.</p>
 				) : (
 					<p className="text-xs text-paper-3">
-						Se recuerdan en este navegador; puedes usar cualquier otra cuando
-						quieras.
+						Quedan en el workspace; puedes usar cualquier otra cuando quieras.
 					</p>
 				)}
 			</div>
 		</div>
+	);
+}
+
+/** Casillas de divisas: el catálogo global y, aparte, las propias del workspace. */
+export function CurrencyPicker({
+	currencies,
+	selected,
+	onChange,
+}: {
+	currencies: Schema<"CurrencyView">[];
+	selected: string[];
+	onChange: (codes: string[]) => void;
+}) {
+	const toggle = (code: string) =>
+		onChange(
+			selected.includes(code)
+				? selected.filter((c) => c !== code)
+				: [...selected, code],
+		);
+	const fiat = currencies.filter((c) => c.kind === "fiat");
+	const own = currencies.filter((c) => c.custom);
+	return (
+		<fieldset className="flex flex-col gap-3">
+			<legend className="mb-2 text-sm font-medium">Catálogo global</legend>
+			<CurrencyChoices items={fiat} selected={selected} onToggle={toggle} />
+			{own.length > 0 ? (
+				<>
+					<p className="mt-2 text-sm font-medium">De este workspace</p>
+					<CurrencyChoices items={own} selected={selected} onToggle={toggle} />
+				</>
+			) : null}
+		</fieldset>
 	);
 }
 

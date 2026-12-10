@@ -1,38 +1,10 @@
 /**
- * Capacidad del día: ajuste personal (no del workspace) guardado en este
- * navegador mientras la API no tenga dónde guardarlo. Por defecto, 8 h.
+ * Capacidad del día: preferencia del miembro en cada workspace (ver
+ * `hooks/use-preferences.ts`). Sin elegir, 8 h.
  */
 export const DEFAULT_CAPACITY_HOURS = 8;
 export const MIN_CAPACITY_HOURS = 1;
 export const MAX_CAPACITY_HOURS = 16;
-
-const key = (userId: string) => `sb.capacity.${userId}`;
-
-export function readCapacity(userId: string | undefined): number {
-	if (!userId) return DEFAULT_CAPACITY_HOURS;
-	try {
-		const raw = window.localStorage.getItem(key(userId));
-		const value = raw === null ? Number.NaN : Number(raw);
-		if (
-			Number.isFinite(value) &&
-			value >= MIN_CAPACITY_HOURS &&
-			value <= MAX_CAPACITY_HOURS
-		) {
-			return value;
-		}
-	} catch {
-		// Almacenamiento bloqueado (modo privado): se usa el valor por defecto.
-	}
-	return DEFAULT_CAPACITY_HOURS;
-}
-
-export function writeCapacity(userId: string, hours: number): void {
-	try {
-		window.localStorage.setItem(key(userId), String(hours));
-	} catch {
-		// Sin almacenamiento, el ajuste dura lo que dure la página.
-	}
-}
 
 export interface CapacitySlice {
 	/** Proyecto (o `null` para tiempo sin proyecto). */
