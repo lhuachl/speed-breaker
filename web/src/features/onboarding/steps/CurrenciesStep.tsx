@@ -167,12 +167,14 @@ export function CurrencyPicker({
 				? selected.filter((c) => c !== code)
 				: [...selected, code],
 		);
-	const fiat = currencies.filter((c) => c.kind === "fiat");
-	const own = currencies.filter((c) => c.custom);
+	// Orden fijo por código: las casillas no saltan al guardar.
+	const sorted = [...currencies].sort((a, b) => a.code.localeCompare(b.code));
+	const global = sorted.filter((c) => !c.custom);
+	const own = sorted.filter((c) => c.custom);
 	return (
 		<fieldset className="flex flex-col gap-3">
 			<legend className="mb-2 text-sm font-medium">Catálogo global</legend>
-			<CurrencyChoices items={fiat} selected={selected} onToggle={toggle} />
+			<CurrencyChoices items={global} selected={selected} onToggle={toggle} />
 			{own.length > 0 ? (
 				<>
 					<p className="mt-2 text-sm font-medium">De este workspace</p>

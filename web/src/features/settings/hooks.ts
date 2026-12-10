@@ -150,6 +150,24 @@ export function useChangeRole(ws: string) {
 	});
 }
 
+/** Traspasa la propiedad: quien lo hace queda como admin. */
+export function useTransferOwnership(ws: string) {
+	const client = useQueryClient();
+	return useMutation({
+		mutationFn: (userId: string) =>
+			unwrap(
+				api.POST("/workspaces/{workspace_id}/transfer-ownership", {
+					params: { path: { workspace_id: ws } },
+					body: { user_id: userId },
+				}),
+			),
+		onSuccess: () => {
+			void client.invalidateQueries({ queryKey: qk.workspaces() });
+			void client.invalidateQueries({ queryKey: settingsKeys.members(ws) });
+		},
+	});
+}
+
 export function useRemoveMember(ws: string) {
 	const client = useQueryClient();
 	return useMutation({

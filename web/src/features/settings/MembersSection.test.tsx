@@ -1,5 +1,6 @@
-import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import { renderWithClient } from "@/test/render";
 import type { Member } from "./hooks";
 import { MembersSection } from "./sections/MembersSection";
@@ -78,5 +79,68 @@ describe("MembersSection", () => {
 		const more = await screen.findByRole("button", { name: "Cargar más" });
 		more.click();
 		expect(await screen.findByText("Eva Editora")).toBeInTheDocument();
+	});
+
+	it("lets only the owner of a shared workspace transfer it, with a warning", async () => {
+		// Radix Select desplaza la opción activa; jsdom no lo implementa.
+		Element.prototype.scrollIntoView = vi.fn();
+		const { calls } = stubApi({
+			"GET /members": () => ({
+				data: [member(me.display_name, "owner", me.id), editor],
+				next_cursor: null,
+			}),
+			"POST /transfer-ownership": () => ({}),
+		});
+		const user = userEvent.setup();
+		renderWithClient(<MembersSection {...sectionProps("owner")} />);
+
+		const submit = await screen.findByRole("button", {
+			name: "Transferir propiedad",
+		});
+		expect(submit).toBeDisabled();
+		screen.getByRole("combobox", { name: "Nuevo propietario" }).focus();
+		await user.keyboard("{Enter}");
+		await user.click(
+			await screen.findByRole("option", { name: /Eva Editora/ }),
+		);
+		await user.click(submit);
+
+		const dialog = await screen.findByRole("alertdialog");
+		expect(dialog).toHaveTextContent("pasa a ser propietario");
+		expect(dialog).toHaveTextContent("Tú quedas como admin");
+		expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+		await user.click(
+			within(dialog).getByRole("button", { name: "Transferir propiedad" }),
+		);
+
+		const sent = calls.find((c) => c.method === "POST");
+		expect(sent?.url).toContain("/transfer-ownership");
+		await expect(sent?.clone().json()).resolves.toEqual({
+			user_id: editor.user_id,
+		});
+	});
+
+	it("never offers the transfer to admins or in a personal workspace", async () => {
+		stubApi({
+			"GET /members": () => ({
+				data: [owner, member(me.display_name, "admin", me.id), editor],
+				next_cursor: null,
+			}),
+		});
+		renderWithClient(<MembersSection {...sectionProps("admin")} />);
+		await screen.findByText("Eva Editora");
+		expect(screen.queryByText("Transferir propiedad")).toBeNull();
+
+		const props = sectionProps("owner");
+		renderWithClient(
+			<MembersSection
+				{...props}
+				workspace={{ ...props.workspace, kind: "personal" }}
+			/>,
+		);
+		await waitFor(() =>
+			expect(screen.getAllByText("Eva Editora")).toHaveLength(2),
+		);
+		expect(screen.queryByText("Transferir propiedad")).toBeNull();
 	});
 });
