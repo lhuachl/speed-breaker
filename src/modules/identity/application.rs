@@ -867,8 +867,59 @@ pub async fn change_member_role(
     if current == Role::Owner || current > actor_role || new_role > actor_role {
         return Err(AppError::Forbidden);
     }
-    repo::update_member_role(db, workspace_id, target, new_role.as_str()).await?;
+    if repo::update_member_role(db, workspace_id, target, new_role.as_str()).await? == 0 {
+        // Entre la comprobación y la escritura salió o pasó a ser owner.
+        target_role(db, workspace_id, target).await?;
+        return Err(AppError::Forbidden);
+    }
     Ok(())
+}
+
+/// Traspasa la propiedad de un workspace compartido: `new_owner` pasa a `owner`
+/// y quien lo era, a `admin` (y ya puede salir si quiere).
+///
+/// - Solo el owner (403).
+/// - Un workspace personal no se traspasa (409).
+/// - `new_owner` debe ser otro miembro (422 en `user_id`).
+pub async fn transfer_ownership(
+    db: &PgPool,
+    workspace_id: Uuid,
+    owner: Uuid,
+    new_owner: Uuid,
+) -> Result<WorkspaceView, AppError> {
+    let invalid = |message: &str| AppError::invalid_field("user_id", message);
+    let mut tx = db.begin().await?;
+    let workspace = repo::find_workspace(&mut *tx, workspace_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if workspace.kind == "personal" {
+        return Err(AppError::Conflict {
+            message: "a personal workspace cannot be transferred".to_owned(),
+        });
+    }
+    // Con las filas bloqueadas se vuelve a comprobar quién es el owner: otro
+    // traspaso simultáneo puede haberlo cambiado.
+    let roles = repo::lock_member_roles(&mut *tx, workspace_id, &[owner, new_owner]).await?;
+    let role_of = |user: Uuid| {
+        roles
+            .iter()
+            .find(|(id, _)| *id == user)
+            .map(|(_, role)| role.as_str())
+    };
+    if role_of(owner) != Some(Role::Owner.as_str()) {
+        return Err(AppError::Forbidden);
+    }
+    if new_owner == owner {
+        return Err(invalid("is already the owner"));
+    }
+    if role_of(new_owner).is_none() {
+        return Err(invalid("must be a member of the workspace"));
+    }
+    // En este orden: nunca hay dos owners (índice único parcial).
+    repo::set_transferred_role(&mut *tx, workspace_id, owner, Role::Admin.as_str()).await?;
+    repo::set_transferred_role(&mut *tx, workspace_id, new_owner, Role::Owner.as_str()).await?;
+    tx.commit().await?;
+    Ok(workspace_view(workspace, Role::Admin))
 }
 
 /// Quita a un miembro, o saca del workspace a quien lo pide si `target` es él mismo
@@ -890,7 +941,10 @@ pub async fn remove_member(
     if current == Role::Owner || current > actor_role {
         return Err(AppError::Forbidden);
     }
-    repo::delete_member(db, workspace_id, target).await?;
+    if repo::delete_member(db, workspace_id, target).await? == 0 {
+        target_role(db, workspace_id, target).await?;
+        return Err(AppError::Forbidden);
+    }
     Ok(())
 }
 

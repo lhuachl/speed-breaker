@@ -1,4 +1,4 @@
--- Preferencias de cada miembro en cada workspace (ADR 0015): lo que la interfaz
+-- Preferencias de cada miembro en cada workspace (ADR 0016): lo que la interfaz
 -- guardaba en el navegador. Columnas tipadas, no un JSON libre. Se borran con la
 -- membresía.
 CREATE TABLE workspace_member_preferences (

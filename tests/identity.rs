@@ -777,3 +777,152 @@ async fn admins_set_the_working_currencies_of_their_workspace(db: PgPool) {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["working_currencies"], json!([]));
 }
+
+// --------------------------------------------------- traspaso de propiedad
+
+async fn role_of(db: &PgPool, session: &Session, ws: &str) -> Value {
+    Client::with_token(db, &session.access)
+        .get(&format!("/api/v1/workspaces/{ws}"))
+        .await
+        .1["role"]
+        .clone()
+}
+
+#[sqlx::test]
+async fn the_owner_transfers_a_shared_workspace_and_can_then_leave(db: PgPool) {
+    let owner = register(&db, "tr-owner@example.com").await;
+    let heir = register(&db, "tr-heir@example.com").await;
+    let ws = create_shared(&db, &owner, "Equipo").await;
+    invite_and_accept(&db, &owner, &ws, &heir, "tr-heir@example.com", "viewer").await;
+    let client = Client::with_token(&db, &owner.access);
+    let url = format!("/api/v1/workspaces/{ws}/transfer-ownership");
+    let leave = format!("/api/v1/workspaces/{ws}/members/{}", owner.user_id);
+    assert_eq!(client.delete(&leave).await.0, StatusCode::FORBIDDEN);
+
+    let (status, body) = client.post(&url, json!({ "user_id": heir.user_id })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["role"], "admin");
+    assert_eq!(role_of(&db, &owner, &ws).await, "admin");
+    assert_eq!(role_of(&db, &heir, &ws).await, "owner");
+
+    // El antiguo owner ya no puede traspasar ni tocar al nuevo.
+    assert_eq!(
+        client
+            .post(&url, json!({ "user_id": heir.user_id }))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let heir_member = format!("/api/v1/workspaces/{ws}/members/{}", heir.user_id);
+    assert_eq!(
+        client
+            .patch(&heir_member, json!({ "role": "viewer" }))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(client.delete(&heir_member).await.0, StatusCode::FORBIDDEN);
+    // Y ahora sí puede salir.
+    assert_eq!(client.delete(&leave).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(role_of(&db, &heir, &ws).await, "owner");
+}
+
+#[sqlx::test]
+async fn ownership_transfer_is_restricted(db: PgPool) {
+    let owner = register(&db, "tr-rules-owner@example.com").await;
+    let admin = register(&db, "tr-rules-admin@example.com").await;
+    let outsider = register(&db, "tr-rules-out@example.com").await;
+    let ws = create_shared(&db, &owner, "Equipo").await;
+    invite_and_accept(
+        &db,
+        &owner,
+        &ws,
+        &admin,
+        "tr-rules-admin@example.com",
+        "admin",
+    )
+    .await;
+    let client = Client::with_token(&db, &owner.access);
+    let url = format!("/api/v1/workspaces/{ws}/transfer-ownership");
+    let to = |session: &Session| json!({ "user_id": session.user_id });
+
+    assert_eq!(
+        Client::with_token(&db, &admin.access)
+            .post(&url, to(&admin))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        Client::with_token(&db, &outsider.access)
+            .post(&url, to(&outsider))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        Client::new(&db).post(&url, to(&admin)).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    for bad in [
+        to(&outsider),
+        to(&owner),
+        json!({ "user_id": "nope" }),
+        json!({}),
+    ] {
+        let (status, body) = client.post(&url, bad.clone()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {body}");
+    }
+
+    let (_, created) = client
+        .post(
+            &format!("/api/v1/workspaces/{ws}/api-keys"),
+            json!({ "name": "ci", "role": "admin" }),
+        )
+        .await;
+    let keyed = Client::with_token(&db, created["token"].as_str().unwrap());
+    assert_eq!(keyed.post(&url, to(&admin)).await.0, StatusCode::FORBIDDEN);
+
+    let personal = personal_workspace_id(&db, &owner).await;
+    let (status, body) = client
+        .post(
+            &format!("/api/v1/workspaces/{personal}/transfer-ownership"),
+            to(&admin),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(role_of(&db, &owner, &ws).await, "owner");
+    assert_eq!(role_of(&db, &admin, &ws).await, "admin");
+}
+
+#[sqlx::test]
+async fn concurrent_transfers_leave_exactly_one_owner(db: PgPool) {
+    let owner = register(&db, "tr-race-owner@example.com").await;
+    let first = register(&db, "tr-race-a@example.com").await;
+    let second = register(&db, "tr-race-b@example.com").await;
+    let ws = create_shared(&db, &owner, "Equipo").await;
+    invite_and_accept(&db, &owner, &ws, &first, "tr-race-a@example.com", "editor").await;
+    invite_and_accept(&db, &owner, &ws, &second, "tr-race-b@example.com", "editor").await;
+    let url = format!("/api/v1/workspaces/{ws}/transfer-ownership");
+    let a = Client::with_token(&db, &owner.access);
+    let b = Client::with_token(&db, &owner.access);
+
+    let (one, two) = tokio::join!(
+        a.post(&url, json!({ "user_id": first.user_id })),
+        b.post(&url, json!({ "user_id": second.user_id })),
+    );
+    let ok = [one.0, two.0]
+        .into_iter()
+        .filter(|status| *status == StatusCode::OK)
+        .count();
+    assert_eq!(ok, 1, "{one:?} {two:?}");
+    let owners: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM workspace_members
+          WHERE workspace_id = $1::uuid AND role = 'owner'",
+    )
+    .bind(&ws)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(owners, 1);
+}

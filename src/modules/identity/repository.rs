@@ -437,13 +437,54 @@ pub async fn update_member_role(
     user_id: Uuid,
     role: &str,
 ) -> sqlx::Result<u64> {
+    // El owner solo cambia con un traspaso: la condición también cubre uno que
+    // se confirme entre la comprobación y esta escritura.
+    sqlx::query(
+        "UPDATE workspace_members SET role = $3
+          WHERE workspace_id = $1 AND user_id = $2 AND role <> 'owner'",
+    )
+    .bind(workspace_id)
+    .bind(user_id)
+    .bind(role)
+    .execute(exec)
+    .await
+    .map(|r| r.rows_affected())
+}
+
+/// Roles de esos miembros, bloqueando sus filas hasta el final de la
+/// transacción. El orden fijo evita interbloqueos entre traspasos.
+pub async fn lock_member_roles(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    user_ids: &[Uuid],
+) -> sqlx::Result<Vec<(Uuid, String)>> {
+    sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT user_id, role FROM workspace_members
+          WHERE workspace_id = $1 AND user_id = ANY($2)
+          ORDER BY user_id
+            FOR UPDATE",
+    )
+    .bind(workspace_id)
+    .bind(user_ids)
+    .fetch_all(exec)
+    .await
+}
+
+/// Escribe el rol de un miembro sin proteger al owner: solo para el traspaso de
+/// propiedad, con las filas ya bloqueadas.
+pub async fn set_transferred_role(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    user_id: Uuid,
+    role: &str,
+) -> sqlx::Result<()> {
     sqlx::query("UPDATE workspace_members SET role = $3 WHERE workspace_id = $1 AND user_id = $2")
         .bind(workspace_id)
         .bind(user_id)
         .bind(role)
         .execute(exec)
         .await
-        .map(|r| r.rows_affected())
+        .map(|_| ())
 }
 
 pub async fn delete_member(
@@ -451,12 +492,15 @@ pub async fn delete_member(
     workspace_id: Uuid,
     user_id: Uuid,
 ) -> sqlx::Result<u64> {
-    sqlx::query("DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2")
-        .bind(workspace_id)
-        .bind(user_id)
-        .execute(exec)
-        .await
-        .map(|r| r.rows_affected())
+    sqlx::query(
+        "DELETE FROM workspace_members
+          WHERE workspace_id = $1 AND user_id = $2 AND role <> 'owner'",
+    )
+    .bind(workspace_id)
+    .bind(user_id)
+    .execute(exec)
+    .await
+    .map(|r| r.rows_affected())
 }
 
 // ------------------------------------------------------------ invitaciones

@@ -85,6 +85,13 @@ pub struct ChangeRoleRequest {
     pub role: Role,
 }
 
+/// Traspaso de la propiedad de un workspace.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct TransferOwnershipRequest {
+    /// Miembro del workspace que pasará a ser owner.
+    pub user_id: Uuid,
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateInvitationRequest {
     pub email: String,
@@ -367,6 +374,32 @@ pub async fn update_workspace(
             body.working_currencies.as_deref(),
         )
         .await?,
+    ))
+}
+
+/// Traspasa la propiedad: `user_id` pasa a `owner` y quien llama, a `admin`.
+/// Solo el owner, con su sesión. Los workspaces personales no se traspasan.
+#[utoipa::path(
+    post, path = "/api/v1/workspaces/{workspace_id}/transfer-ownership", tag = "workspaces",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
+    request_body = TransferOwnershipRequest,
+    responses(
+        (status = 200, body = WorkspaceView, description = "The workspace as seen by the former owner"),
+        (status = 401), (status = 403, description = "Not the owner, or an API key"), (status = 404),
+        (status = 409, description = "Personal workspaces cannot be transferred"),
+        (status = 422, description = "The target is not another member of the workspace")
+    )
+)]
+pub async fn transfer_ownership(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiJson(body): ApiJson<TransferOwnershipRequest>,
+) -> Result<Json<WorkspaceView>, AppError> {
+    ctx.require(Role::Owner)?;
+    let owner = ctx.require_user()?;
+    Ok(Json(
+        identity::transfer_ownership(&state.db, ctx.workspace_id, owner, body.user_id).await?,
     ))
 }
 
@@ -682,6 +715,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/workspaces/{workspace_id}",
             get(get_workspace).patch(update_workspace),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/transfer-ownership",
+            post(transfer_ownership),
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/me/preferences",

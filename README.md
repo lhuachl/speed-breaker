@@ -29,6 +29,8 @@ Todos cuelgan de `/api/v1/workspaces/{workspace_id}` (ADR 0001). Leer exige `vie
 
 **Zona horaria (ADR 0012).** Cada workspace tiene una zona IANA (`timezone` en `GET /workspaces/{id}`). Al crearse toma la del usuario, y `admin` la cambia con `PATCH /workspaces/{id}` (`{"timezone": "America/La_Paz"}`). Los informes por días cortan los días a medianoche en esa zona y devuelven la zona usada en `timezone`: presupuestos, cashflow, economía de proyectos y resumen de horas. «Hoy» también es el día local del workspace.
 
+**Traspaso de propiedad.** `POST /workspaces/{id}/transfer-ownership` con `{"user_id": …}` (solo el owner, con sesión): ese miembro pasa a `owner` y el anterior a `admin`, que ya puede salir. Un workspace personal no se traspasa (409). Detalles en el [ADR 0016](docs/adr/0016-client-facing-queries-preferences-and-ownership.md).
+
 **Divisas de trabajo.** `GET /workspaces/{id}` devuelve `working_currencies` (en orden de preferencia) y `admin` las reemplaza con `PATCH /workspaces/{id}` (`{"working_currencies": ["BOB", "USD"]}`, hasta 20, globales o propias del workspace).
 
 | Recurso | Rutas |
