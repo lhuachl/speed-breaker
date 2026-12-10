@@ -141,10 +141,6 @@ class Smoke:
         else:
             self.skipped.append("invitación por correo: sin --mailpit-url")
         self.step("agenda, serie mensual, vínculos, preferencias y divisas", self.t_client_views)
-        if self.mailpit_url:
-            self.step("traspaso de propiedad de un workspace compartido", self.t_transfer)
-        else:
-            self.skipped.append("traspaso de propiedad: sin --mailpit-url")
         self.step("sobre de error y request_id", self.t_errors)
         self.step("cierre de sesión y reutilización de refresh token", self.t_logout)
         return 0
@@ -633,6 +629,7 @@ class Smoke:
         self.eq("bob role", roles.get(self.bob["user"]["id"]), "viewer")
         self.call("PATCH", f"{W}/members/{self.bob['user']['id']}", {"role": "editor"}, token=self.token, expect=204)
         self.call("POST", f"{self.F}/categories", {"name": "Bob", "kind": "expense"}, token=tb, expect=201)
+        self.transfer_there_and_back(tb)
         self.call("DELETE", f"{W}/members/{self.bob['user']['id']}", token=self.token, expect=204)
         r = self.raw("GET", f"{self.F}/accounts", token=tb)
         self.ok("removed member loses access", r.status in (403, 404), f"-> {r.status}")
@@ -640,7 +637,22 @@ class Smoke:
                           token=self.token, expect=201)
         self.call("DELETE", f"{W}/invitations/{other['id']}", token=self.token, expect=204)
 
-    def invitation_token(self, email: str, *, latest: bool = False) -> str:
+    def transfer_there_and_back(self, heir: str) -> None:
+        """Traspasa el workspace compartido al invitado y lo recupera."""
+        W, owner = self.W, self.token
+        url = f"{W}/transfer-ownership"
+        to_heir = {"user_id": self.bob["user"]["id"]}
+        self.call("POST", url, to_heir, token=heir, expect=403)
+        view = self.call("POST", url, to_heir, token=owner, expect=200)
+        self.eq("former owner", view["role"], "admin")
+        self.eq("new owner", self.call("GET", W, token=heir, expect=200)["role"], "owner")
+        self.call("POST", url, to_heir, token=owner, expect=403)
+        self.call("POST", f"/workspaces/{self.personal_ws}/transfer-ownership", to_heir,
+                  token=owner, expect=409)
+        self.call("POST", url, {"user_id": self.user_id}, token=heir, expect=200)
+        self.eq("ownership recovered", self.call("GET", W, token=owner, expect=200)["role"], "owner")
+
+    def invitation_token(self, email: str) -> str:
         """Busca el correo de invitación en Mailpit y extrae el token del enlace."""
         assert self.mailpit_url
         mp = Client(self.mailpit_url)
@@ -648,8 +660,7 @@ class Smoke:
         while time.monotonic() < deadline:
             r = mp.request("GET", "/api/v1/search", query={"query": f"to:{email}"})
             msgs = (r.body or {}).get("messages") or []
-            # Con `latest`, espera a que llegue el segundo correo (Mailpit lista el más nuevo primero).
-            if len(msgs) >= (2 if latest else 1):
+            if msgs:
                 msg = mp.request("GET", f"/api/v1/message/{msgs[0]['ID']}").body
                 text = (msg.get("Text") or "") + (msg.get("HTML") or "")
                 m = re.search(r"token=([A-Za-z0-9_\-.%]+)", text)
@@ -701,23 +712,6 @@ class Smoke:
         ws = self.call("PATCH", W, {"working_currencies": ["BOB", "USD"]}, token=t, expect=200)
         self.eq("working currencies", ws["working_currencies"], ["BOB", "USD"])
         self.call("PATCH", W, {"working_currencies": ["ZZZ"]}, token=t, expect=422)
-
-    def t_transfer(self) -> None:
-        owner, heir = self.token, self.bob["tokens"]["access_token"]
-        ws = self.call("POST", "/workspaces", {"name": f"Traspaso {self.run_id}"}, token=owner, expect=201)
-        base = f"/workspaces/{ws['id']}"
-        self.call("POST", f"{base}/invitations", {"email": self.bob["email"], "role": "editor"},
-                  token=owner, expect=201)
-        self.call("POST", "/invitations/accept", {"token": self.invitation_token(self.bob["email"], latest=True)},
-                  token=heir, expect=200)
-        heir_id = self.bob["user"]["id"]
-        self.call("POST", f"{base}/transfer-ownership", {"user_id": heir_id}, token=heir, expect=403)
-        view = self.call("POST", f"{base}/transfer-ownership", {"user_id": heir_id}, token=owner, expect=200)
-        self.eq("former owner", view["role"], "admin")
-        self.eq("new owner", self.call("GET", base, token=heir, expect=200)["role"], "owner")
-        self.call("POST", f"/workspaces/{self.personal_ws}/transfer-ownership", {"user_id": heir_id},
-                  token=owner, expect=409)
-        self.call("DELETE", f"{base}/members/{self.user_id}", token=owner, expect=204)
 
     # ---------------------------------------------------------------- errores
     def t_errors(self) -> None:
