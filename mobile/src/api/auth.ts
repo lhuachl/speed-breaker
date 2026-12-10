@@ -1,7 +1,6 @@
 /**
- * Llamadas sin sesión. El contrato de registro está cambiando (verificación de
- * email): `register` acepta tanto la respuesta nueva (202
- * `verification_sent`, sin tokens) como la actual (201 con tokens).
+ * Llamadas sin sesión. Registrarse no abre sesión (ADR 0015): la API responde
+ * lo mismo exista o no la cuenta, y el email se confirma en la web.
  */
 import type { Schema } from "./client";
 import { ApiError, toApiError } from "./errors";
@@ -48,19 +47,12 @@ export async function login(
 	return data;
 }
 
-export type RegisterResult =
-	| { kind: "session"; outcome: Schema<"AuthOutcome"> }
-	| { kind: "verification_sent" };
-
 export async function register(
 	server: string,
 	body: Schema<"RegisterRequest">,
 	fetchFn: FetchFn = globalFetch,
-): Promise<RegisterResult> {
-	const data = await post(server, "/auth/register", body, fetchFn);
-	return isOutcome(data)
-		? { kind: "session", outcome: data }
-		: { kind: "verification_sent" };
+): Promise<void> {
+	await post(server, "/auth/register", body, fetchFn);
 }
 
 export async function resendVerification(

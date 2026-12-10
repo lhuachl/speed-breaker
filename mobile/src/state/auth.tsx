@@ -21,10 +21,8 @@ export interface Auth {
 	/** Servidor de la sesión o, sin sesión, el último usado. */
 	server: string;
 	signIn(server: string, body: Schema<"LoginRequest">): Promise<void>;
-	signUp(
-		server: string,
-		body: Schema<"RegisterRequest">,
-	): Promise<authApi.RegisterResult["kind"]>;
+	/** No abre sesión: hay que confirmar el email. */
+	signUp(server: string, body: Schema<"RegisterRequest">): Promise<void>;
 	signOut(): Promise<void>;
 }
 
@@ -83,9 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 			},
 			signUp: async (at, body) => {
 				await remember(at);
-				const result = await authApi.register(at, body);
-				if (result.kind === "session") await open(at, result.outcome);
-				return result.kind;
+				await authApi.register(at, body);
 			},
 			signOut: () => manager.logout(),
 		};

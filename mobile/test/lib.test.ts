@@ -158,19 +158,12 @@ describe("registration contract", () => {
 		display_name: "A",
 	};
 
-	it("accepts today's 201 with tokens and the new 202 without them", async () => {
-		const outcome = {
-			user: { id: "u" },
-			tokens: { access_token: "a", refresh_token: "r" },
-		};
-		await expect(
-			register("https://x.test", body, async () => json(201, outcome)),
-		).resolves.toMatchObject({ kind: "session" });
+	it("accepts the 202 without opening a session", async () => {
 		await expect(
 			register("https://x.test", body, async () =>
 				json(202, { status: "verification_sent" }),
 			),
-		).resolves.toEqual({ kind: "verification_sent" });
+		).resolves.toBeUndefined();
 	});
 
 	it("surfaces EMAIL_NOT_VERIFIED on login", async () => {

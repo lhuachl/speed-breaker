@@ -98,8 +98,52 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Crea una cuenta con email y contraseña y su workspace personal. */
+        /**
+         * Crea una cuenta con email y contraseña, pendiente de confirmar el correo.
+         * @description Responde siempre lo mismo, exista o no el email: no permite averiguar qué
+         *     cuentas hay. La sesión se obtiene con `POST /auth/verify-email`.
+         */
         post: operations["register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/resend-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Envía otro enlace de verificación si la cuenta existe y sigue sin confirmar.
+         *     La respuesta es siempre la misma.
+         */
+        post: operations["resend_verification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirma el email con el token del enlace e inicia sesión. El token es de un
+         *     solo uso y caduca a las 24 horas.
+         */
+        post: operations["verify_email"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2816,10 +2860,18 @@ export interface components {
         RegisterRequest: {
             display_name: string;
             email: string;
+            /**
+             * @description Ruta relativa de la web a la que volver tras confirmar el correo (máximo
+             *     512 caracteres); viaja en el enlace de verificación como `next`.
+             */
+            next?: string | null;
             /** @description Entre 12 y 128 caracteres. */
             password: string;
             /** @description Zona horaria IANA del usuario y de su workspace personal; `UTC` por defecto. */
             timezone?: string | null;
+        };
+        ResendVerificationRequest: {
+            email: string;
         };
         /** @description Opciones de una reversión. El cuerpo puede omitirse. */
         ReverseTransaction: {
@@ -3314,6 +3366,21 @@ export interface components {
             /** @description Zona horaria IANA. */
             timezone: string;
         };
+        /**
+         * @description Respuesta de registrarse o pedir otro enlace. Es la misma exista o no la
+         *     cuenta: nada en ella permite saber qué emails están registrados.
+         */
+        VerificationSent: {
+            /**
+             * @description Siempre `verification_sent`.
+             * @example verification_sent
+             */
+            status: string;
+        };
+        VerifyEmailRequest: {
+            /** @description Valor del parámetro `token` del enlace de verificación. */
+            token: string;
+        };
         /** @description Workspace visto por uno de sus miembros. */
         WorkspaceView: {
             /**
@@ -3448,6 +3515,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description EMAIL_NOT_VERIFIED: right password, email not confirmed yet */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Too many requests; see the Retry-After header */
             429: {
                 headers: {
@@ -3530,8 +3604,98 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Account created */
-            201: {
+            /** @description Check the email inbox to continue */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerificationSent"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many requests; see the Retry-After header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Outgoing mail is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resend_verification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResendVerificationRequest"];
+            };
+        };
+        responses: {
+            /** @description A new link is sent if the account is pending */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerificationSent"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many requests; see the Retry-After header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Outgoing mail is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verify_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description Email verified and signed in */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3539,14 +3703,7 @@ export interface operations {
                     "application/json": components["schemas"]["AuthOutcome"];
                 };
             };
-            /** @description Email already registered */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid input */
+            /** @description VERIFICATION_TOKEN_INVALID: unknown, expired or already used */
             422: {
                 headers: {
                     [name: string]: unknown;

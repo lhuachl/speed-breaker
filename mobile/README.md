@@ -10,9 +10,12 @@ Requisitos: Node 22.13+ (26 recomendado) y pnpm 12.
 2. Levanta la API escuchando en la red, no solo en `localhost`:
 
    ```bash
+   cp .env.example .env                      # si aún no existe
    make up                                   # PostgreSQL y Mailpit
    APP_HOST=0.0.0.0 cargo run                # API en :8080
    ```
+
+   Para **crear una cuenta** hay que confirmar el correo ([ADR 0015](../docs/adr/0015-email-verification-and-no-enumeration.md)): el mensaje llega a Mailpit (<http://localhost:8025>) y su enlace lo abre la web (`make web-dev`, con `APP_BASE_URL=http://localhost:4321`) en el ordenador. Después ya se puede entrar desde el teléfono.
 
 3. Arranca la app:
 

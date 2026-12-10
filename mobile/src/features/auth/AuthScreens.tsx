@@ -1,6 +1,6 @@
 /**
- * Entrar y crear cuenta, con el servidor como opción avanzada y la
- * verificación de email (`202 verification_sent` / `403 EMAIL_NOT_VERIFIED`).
+ * Entrar y crear cuenta, con el servidor como opción avanzada. El email se
+ * confirma en la web (ADR 0015); sin confirmar, entrar da 403.
  */
 import { router } from "expo-router";
 import { type ReactNode, useState } from "react";
@@ -244,16 +244,14 @@ export function RegisterScreen() {
 		setBusy(true);
 		setError(null);
 		try {
-			const result = await signUp(server, {
+			await signUp(server, {
 				display_name: name.trim(),
 				email: email.trim(),
 				password,
 				timezone: deviceTimeZone(),
 			});
-			if (result === "verification_sent") {
-				setSent({ server, email: email.trim() });
-				setBusy(false);
-			}
+			setSent({ server, email: email.trim() });
+			setBusy(false);
 		} catch (cause) {
 			setError(describeError(cause, "auth.register"));
 			setBusy(false);

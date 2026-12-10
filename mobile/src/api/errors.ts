@@ -77,7 +77,7 @@ const CODES: Record<string, string> = {
 	VALIDATION_FAILED: "Revisa los campos marcados.",
 	UNAUTHENTICATED: "Tu sesión terminó. Vuelve a entrar.",
 	EMAIL_NOT_VERIFIED:
-		"Aún no verificaste tu email. Abre el enlace que te enviamos y vuelve a entrar.",
+		"Todavía no confirmaste tu correo. Abre el enlace que te enviamos o pide otro.",
 	FORBIDDEN: "Tu rol en este workspace no permite hacer esto.",
 	RESOURCE_NOT_FOUND: "No existe o ya no tienes acceso.",
 	METHOD_NOT_ALLOWED: "Esta acción no está disponible.",
@@ -106,11 +106,16 @@ const SCOPED: Record<string, Record<string, string>> = {
 			"Demasiados intentos con este email. Espera unos minutos y vuelve a probar.",
 	},
 	"auth.register": {
-		CONFLICT: "Ya hay una cuenta con ese email. Entra con ella.",
-		RATE_LIMITED: "Demasiados registros desde esta conexión. Espera un minuto.",
+		RATE_LIMITED:
+			"Demasiados intentos de registro. Espera unos minutos y vuelve a probar.",
+		SERVICE_UNAVAILABLE:
+			"Ahora no podemos enviar el correo de confirmación. Prueba otra vez en un momento.",
 	},
 	"auth.resend": {
-		RESOURCE_NOT_FOUND: "Este servidor todavía no pide verificar el email.",
+		RATE_LIMITED:
+			"Ya pediste varios correos. Espera unos minutos antes de pedir otro.",
+		SERVICE_UNAVAILABLE:
+			"Ahora no podemos enviar correos. Prueba otra vez en un momento.",
 	},
 	"projects.list": {
 		RESOURCE_NOT_FOUND: "Este workspace no existe o ya no eres miembro.",

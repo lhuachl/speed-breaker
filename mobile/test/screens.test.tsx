@@ -352,7 +352,7 @@ describe("auth screens", () => {
 	});
 
 	it("asks to check the inbox after a 202 registration", async () => {
-		const signUp = jest.fn(async () => "verification_sent" as const);
+		const signUp = jest.fn(async () => {});
 		await renderWithAuth(<RegisterScreen />, auth({ signUp }));
 		await fill("Nombre", "Ana");
 		await fill("Email", "ana@example.test");
