@@ -624,6 +624,99 @@ async fn economics_and_links_are_isolated_and_viewers_read(db: PgPool) {
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
+// ---------------------------------------- proyecto de cada transacción
+
+async fn lookup(fin: &Fin, ids: &[&str]) -> (StatusCode, Value) {
+    fin.client
+        .post(
+            &ws_url(fin, "/project-transactions/lookup"),
+            json!({ "transaction_ids": ids }),
+        )
+        .await
+}
+
+#[sqlx::test]
+async fn the_lookup_returns_only_the_linked_transactions_of_the_workspace(db: PgPool) {
+    let alice = Fin::new(&db, "alice-lookup@example.com").await;
+    let bob = Fin::new(&db, "bob-lookup@example.com").await;
+    let setup = async |fin: &Fin| {
+        let project_id = project(fin, "P", None).await;
+        let bank = fin.account("Bank", "bank", "USD", None).await;
+        let linked_id = movement_at(fin, "income", &bank, "10", "2026-02-01T10:00:00Z", "a").await;
+        let free = movement_at(fin, "expense", &bank, "1", "2026-02-01T10:00:00Z", "b").await;
+        assert_eq!(
+            link(fin, &project_id, &linked_id).await.0,
+            StatusCode::CREATED
+        );
+        (project_id, linked_id, free)
+    };
+    let (alice_project, alice_linked, alice_free) = setup(&alice).await;
+    let (_, bob_linked, _) = setup(&bob).await;
+
+    let unknown = Uuid::now_v7().to_string();
+    let (status, body) = lookup(
+        &alice,
+        &[
+            &alice_linked,
+            &alice_free,
+            &bob_linked,
+            &unknown,
+            &alice_linked,
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!([{ "transaction_id": alice_linked, "project_id": alice_project }])
+    );
+    assert_eq!(lookup(&alice, &[]).await.1, json!([]));
+    // Bob no puede preguntar en el workspace de Alice.
+    let intruder = bob.in_workspace(&alice.workspace_id);
+    assert_eq!(
+        lookup(&intruder, &[&alice_linked]).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let many: Vec<String> = (0..201).map(|_| Uuid::now_v7().to_string()).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    assert_eq!(lookup(&alice, &many[..200]).await.0, StatusCode::OK);
+    let (status, body) = lookup(&alice, &many).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        lookup(&alice, &["nope"]).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}
+
+#[sqlx::test]
+async fn a_viewer_can_look_up_transaction_projects(db: PgPool) {
+    let owner = Fin::new(&db, "owner-lookup@example.com").await;
+    let shared = create_shared(&db, &owner.session, "Team").await;
+    let team = owner.in_workspace(&shared);
+    let team_project = project(&team, "P", None).await;
+    let bank = team.account("Bank", "bank", "USD", None).await;
+    let fee = movement_at(&team, "income", &bank, "5", "2026-02-01T10:00:00Z", "x").await;
+    assert_eq!(
+        link(&team, &team_project, &fee).await.0,
+        StatusCode::CREATED
+    );
+    let viewer_session = register(&db, "viewer-lookup@example.com").await;
+    invite_and_accept(
+        &db,
+        &owner.session,
+        &shared,
+        &viewer_session,
+        "viewer-lookup@example.com",
+        "viewer",
+    )
+    .await;
+    let viewer = Fin::new_from(&db, viewer_session, &shared);
+    let (status, body) = lookup(&viewer, &[&fee]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body[0]["project_id"], json!(team_project));
+}
+
 // ---------------------------------------- menciones, enlaces y backlinks
 
 #[sqlx::test]
@@ -803,6 +896,7 @@ async fn openapi_documents_the_phase_4b_routes(db: PgPool) {
         "/api/v1/workspaces/{workspace_id}/projects/{id}/transactions",
         "/api/v1/workspaces/{workspace_id}/projects/{id}/transactions/{transaction_id}",
         "/api/v1/workspaces/{workspace_id}/analytics/projects/{project_id}/economics",
+        "/api/v1/workspaces/{workspace_id}/project-transactions/lookup",
         "/api/v1/workspaces/{workspace_id}/backlinks",
     ] {
         assert!(doc["paths"].get(path).is_some(), "{path} missing");

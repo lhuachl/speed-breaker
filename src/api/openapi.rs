@@ -37,8 +37,9 @@ use crate::modules::pages::application::{
 use crate::modules::pages::domain::blocks::BlockType;
 use crate::modules::pages::http as pages;
 use crate::modules::projects::application::{
-    CreateProject, CreateTask, HourlyRate, LinkTransaction, LinkedTransactionView, ProjectView,
-    TaskView, UpdateProject, UpdateTask,
+    CreateProject, CreateTask, HourlyRate, LinkTransaction, LinkedTransactionView,
+    LookupProjectTransactions, ProjectView, TaskView, TransactionProject, UpdateProject,
+    UpdateTask,
 };
 use crate::modules::projects::domain::{ProjectStatus, TaskPriority, TaskStatus};
 use crate::modules::projects::http as projects;
@@ -85,6 +86,7 @@ use crate::modules::time_tracking::http as time;
         projects::delete_project,
         projects::list_tasks,
         projects::list_workspace_tasks,
+        projects::lookup_project_transactions,
         projects::create_task,
         projects::get_task,
         projects::update_task,
@@ -180,6 +182,8 @@ use crate::modules::time_tracking::http as time;
         TaskPriority,
         LinkTransaction,
         LinkedTransactionView,
+        LookupProjectTransactions,
+        TransactionProject,
         TransactionSummary,
         StartTimer,
         CreateEntry,

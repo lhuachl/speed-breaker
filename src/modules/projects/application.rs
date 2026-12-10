@@ -974,6 +974,51 @@ pub struct LinkTransaction {
     pub transaction_id: Uuid,
 }
 
+/// Transacciones que admite como máximo una consulta de vínculos.
+pub const LINK_LOOKUP_MAX: usize = 200;
+
+/// Transacciones cuyo proyecto se quiere saber.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LookupProjectTransactions {
+    /// Hasta 200 identificadores de transacción.
+    #[schema(max_items = 200)]
+    pub transaction_ids: Vec<Uuid>,
+}
+
+/// Proyecto al que está vinculada una transacción.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct TransactionProject {
+    /// Transacción vinculada.
+    pub transaction_id: Uuid,
+    /// Su proyecto.
+    pub project_id: Uuid,
+}
+
+/// Proyecto de cada transacción vinculada de la lista. Las que no están
+/// vinculadas, no existen o son de otro workspace se omiten sin distinguirse.
+/// Lee solo los vínculos, nunca las tablas de Finance.
+pub async fn lookup_project_transactions(
+    db: &PgPool,
+    workspace_id: Uuid,
+    input: LookupProjectTransactions,
+) -> Result<Vec<TransactionProject>, AppError> {
+    if input.transaction_ids.len() > LINK_LOOKUP_MAX {
+        return Err(AppError::invalid_field(
+            "transaction_ids",
+            &format!("at most {LINK_LOOKUP_MAX} transactions"),
+        ));
+    }
+    let links = repo::links_for_transactions(db, workspace_id, &input.transaction_ids).await?;
+    Ok(links
+        .into_iter()
+        .map(|(transaction_id, project_id)| TransactionProject {
+            transaction_id,
+            project_id,
+        })
+        .collect())
+}
+
 /// Transacción vinculada a un proyecto. Los datos de la transacción se leen de
 /// Finance en cada consulta: el vínculo no copia importes ni estado.
 #[derive(Debug, Clone, Serialize, ToSchema)]

@@ -9,7 +9,7 @@ use axum::{
     Json, Router,
     extract::State,
     http::StatusCode,
-    routing::{delete, get},
+    routing::{delete, get, post},
 };
 use chrono::{NaiveDate, Utc};
 use serde::Deserialize;
@@ -21,8 +21,8 @@ use crate::api::state::AppState;
 use crate::modules::identity::application::Role;
 use crate::modules::projects::application::{
     self as projects, CreateProject, CreateTask, LinkTransaction, LinkedTransactionView,
-    ProjectFilter, ProjectView, TaskFilter, TaskPageRequest, TaskView, UpdateProject, UpdateTask,
-    WorkspaceTaskFilter,
+    LookupProjectTransactions, ProjectFilter, ProjectView, TaskFilter, TaskPageRequest, TaskView,
+    TransactionProject, UpdateProject, UpdateTask, WorkspaceTaskFilter,
 };
 use crate::modules::projects::domain::{
     DayBound, ProjectSort, ProjectStatus, TaskAgenda, TaskPriority, TaskSort, TaskStatus,
@@ -530,6 +530,29 @@ pub async fn unlink_transaction(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A qué proyecto pertenece cada una de las transacciones dadas (hasta 200). Es
+/// un `POST` para que la lista vaya en el cuerpo, pero solo lee: basta `viewer`.
+#[utoipa::path(
+    post, path = "/api/v1/workspaces/{workspace_id}/project-transactions/lookup", tag = "projects",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
+    request_body = LookupProjectTransactions,
+    responses(
+        (status = 200, body = Vec<TransactionProject>, description = "Only the linked transactions"),
+        (status = 401), (status = 404), (status = 422)
+    )
+)]
+pub async fn lookup_project_transactions(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiJson(body): ApiJson<LookupProjectTransactions>,
+) -> Result<Json<Vec<TransactionProject>>, AppError> {
+    ctx.require(Role::Viewer)?;
+    Ok(Json(
+        projects::lookup_project_transactions(&state.db, ctx.workspace_id, body).await?,
+    ))
+}
+
 /// Rutas del módulo, todas bajo `/api/v1/workspaces/{workspace_id}`.
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -554,6 +577,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/workspaces/{workspace_id}/projects/{id}/transactions/{transaction_id}",
             delete(unlink_transaction),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/project-transactions/lookup",
+            post(lookup_project_transactions),
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/tasks",

@@ -639,6 +639,23 @@ pub async fn find_transaction_link(
     .await
 }
 
+/// Proyecto de cada una de las transacciones dadas que tenga vínculo.
+pub async fn links_for_transactions(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    transaction_ids: &[Uuid],
+) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
+    sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT transaction_id, project_id FROM project_transactions
+          WHERE workspace_id = $1 AND transaction_id = ANY($2)
+          ORDER BY transaction_id",
+    )
+    .bind(workspace_id)
+    .bind(transaction_ids)
+    .fetch_all(exec)
+    .await
+}
+
 /// Página de vínculos de un proyecto por `(linked_at, transaction_id)`.
 pub async fn list_project_transactions(
     exec: impl PgExecutor<'_>,
