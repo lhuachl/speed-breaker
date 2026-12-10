@@ -22,7 +22,7 @@ pub struct Config {
     pub auth: AuthConfig,
     /// Límites de las rutas de autenticación.
     pub rate_limit: RateLimitConfig,
-    /// SMTP de salida; `None` desactiva el correo (y la creación de invitaciones).
+    /// SMTP de salida; `None` desactiva el correo (y con él el registro y las invitaciones).
     pub mail: Option<MailConfig>,
     /// URL pública de la aplicación, base de los enlaces enviados por correo.
     pub app_base_url: String,

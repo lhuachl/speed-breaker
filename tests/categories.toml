@@ -276,3 +276,7 @@ category = "funcional"
 [[defaults]]
 path = "doc-tests/*"
 category = "contrato"
+
+[[defaults]]
+path = "tests/registration*.rs"
+category = "seguridad"

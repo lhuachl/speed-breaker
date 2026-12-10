@@ -23,20 +23,18 @@ fn ws_url(workspace_id: &str) -> String {
 
 /// Registra una cuenta con zona horaria y devuelve su sesión.
 async fn register_in(db: &PgPool, email: &str, timezone: &str) -> Session {
-    let (status, body) = Client::new(db)
-        .post(
-            "/api/v1/auth/register",
-            json!({ "email": email, "password": PASSWORD, "display_name": "Test",
-                    "timezone": timezone }),
-        )
+    let session = register_with(
+        db,
+        json!({ "email": email, "password": PASSWORD, "display_name": "Test",
+                "timezone": timezone }),
+    )
+    .await;
+    let (status, me) = Client::with_token(db, &session.access)
+        .get("/api/v1/users/me")
         .await;
-    assert_eq!(status, StatusCode::CREATED, "register failed: {body}");
-    assert_eq!(body["user"]["timezone"], timezone);
-    Session {
-        access: body["tokens"]["access_token"].as_str().unwrap().to_owned(),
-        refresh: body["tokens"]["refresh_token"].as_str().unwrap().to_owned(),
-        user_id: body["user"]["id"].as_str().unwrap().to_owned(),
-    }
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(me["timezone"], timezone);
+    session
 }
 
 async fn workspace(db: &PgPool, session: &Session, workspace_id: &str) -> Value {

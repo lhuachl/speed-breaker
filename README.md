@@ -12,7 +12,7 @@ Life OS al estilo Notion, centrado en productividad y finanzas. Es un **monolito
 |---|---|---|
 | 0 | Andamiaje, ADRs | hecho |
 | 1 | Foundation: errores, request_id, salud, OpenAPI | hecho |
-| 2 | Identity & tenancy: cuentas, sesiones, roles, invitaciones, API keys | hecho, con pendientes abajo |
+| 2 | Identity & tenancy: cuentas verificadas por email, sesiones, roles, invitaciones, API keys | hecho, con pendientes abajo |
 | 3 | Finance: ledger, cuentas, transferencias, cambios de divisa, presupuestos, cashflow, patrimonio | hecho |
 | 4 | Productividad: proyectos, tareas, registro de tiempo, páginas tipo Notion | hecho |
 | 4b | Integración Finance ↔ Productividad: transacciones vinculadas a proyectos, economía del proyecto, enlaces a proyectos, tareas, transacciones y cuentas | hecho |
@@ -22,6 +22,20 @@ Life OS al estilo Notion, centrado en productividad y finanzas. Es un **monolito
 **To-do conocidos**
 
 - **Google OAuth:** el flujo OIDC existe en el código, pero nunca se probó contra Google y no forma parte de la primera versión. Sin `GOOGLE_CLIENT_ID` sus rutas responden 503.
+
+## Registro y sesión
+
+El registro no revela qué emails tienen cuenta y no devuelve sesión: hay que confirmar el correo (ADR 0015). Todas estas rutas cuelgan de `/api/v1/auth`.
+
+| Ruta | Respuesta |
+|---|---|
+| `POST /register` `{email, password, display_name, timezone?, next?}` | 202 `{"status":"verification_sent"}`, exista o no la cuenta |
+| `POST /verify-email` `{token}` | 200 usuario y tokens (inicia sesión) · 422 `VERIFICATION_TOKEN_INVALID` |
+| `POST /resend-verification` `{email}` | 202 igual que el registro |
+| `POST /login` `{email, password}` | 200 · 401 · 403 `EMAIL_NOT_VERIFIED` (contraseña correcta, correo sin confirmar) |
+| `POST /refresh`, `POST /logout` `{refresh_token}` | rota o cierra la sesión |
+
+El registro necesita correo saliente: sin `SMTP_HOST` responde 503.
 
 ## Endpoints de negocio
 
@@ -94,8 +108,8 @@ make web-dev                              # web en http://localhost:4321
 | `TRUST_FORWARDED_FOR` | `false` | `true` detrás de Caddy: la IP del cliente llega a la API para su rate limiting |
 | `REFRESH_TOKEN_TTL_SECONDS` | `1209600` | Vida de la cookie del refresh token (la misma que en la API) |
 
-- Rutas: `/entrar`, `/registro`, `/invitacion?token=…` y, por workspace, `/w/<id>/hoy`, `proyectos`, `tiempo`, `paginas`, `buscar`, `finanzas` y `ajustes`. `/` lleva a Hoy del workspace personal.
-- `APP_BASE_URL` de la API debe ser el origen de la web: los correos de invitación enlazan a `/invitations/accept?token=…` y la web lo redirige a `/invitacion`.
+- Rutas: `/entrar`, `/registro`, `/verificar?token=…`, `/invitacion?token=…` y, por workspace, `/w/<id>/hoy`, `proyectos`, `tiempo`, `paginas`, `buscar`, `finanzas` y `ajustes`. `/` lleva a Hoy del workspace personal.
+- `APP_BASE_URL` de la API debe ser el origen de la web: los correos de verificación enlazan a `/verificar?token=…` y los de invitación a `/invitations/accept?token=…`, que la web redirige a `/invitacion`.
 - `make openapi` regenera `web/src/lib/api/openapi.json` (con `speed-breaker openapi`, sin base de datos) y `schema.d.ts`. Una prueba de Rust y otra de Vitest fallan si se desfasan.
 - `make web-test` ejecuta `astro check`, Biome y Vitest; `make web-e2e`, Playwright contra la API y la web en Docker ([web/e2e/compose.yml](web/e2e/compose.yml), puerto 4398).
 - En producción, Caddy envía `/api/*`, `/docs*`, `/health` y `/ready` a la API y el resto a la web (imagen `${DOCKERHUB_REPO}-web`).
@@ -156,7 +170,7 @@ Las excepciones a avisos de RustSec se declaran una sola vez en `deny.toml`, cad
 
 Prueba la **imagen de producción** tal como se despliega: la construye, la levanta con PostgreSQL y Mailpit ([scripts/e2e/compose.yml](scripts/e2e/compose.yml), puerto 8097), espera a `/ready` y ejecuta [scripts/e2e/smoke.py](scripts/e2e/smoke.py):
 
-- Recorre los flujos principales: registro, login, refresh y logout; workspace, API key e invitación por correo (el token se lee de Mailpit); cuentas con saldo inicial, ingreso, gasto, transferencia, cambio USD→BOB, reversión y repetición con `Idempotency-Key`; cashflow, patrimonio con conversión y estado de presupuesto; proyectos, tareas, temporizador y entradas manuales; economía del proyecto; páginas, bloques, menciones, backlinks y búsqueda; aislamiento entre usuarios y sobre de error con `request_id`.
+- Recorre los flujos principales: registro con verificación por correo (el enlace se lee de Mailpit, así que el smoke lo exige), login, refresh y logout; workspace, API key e invitación por correo; cuentas con saldo inicial, ingreso, gasto, transferencia, cambio USD→BOB, reversión y repetición con `Idempotency-Key`; cashflow, patrimonio con conversión y estado de presupuesto; proyectos, tareas, temporizador y entradas manuales; economía del proyecto; páginas, bloques, menciones, backlinks y búsqueda; aislamiento entre usuarios y sobre de error con `request_id`.
 - Comprueba las **cifras de negocio**, no solo los códigos HTTP: saldos, neto, neto por hora, horas y presupuesto restante.
 - Valida **cada respuesta JSON contra el contrato** que sirve la propia instancia (`/api/v1/openapi.json`). Resuelve los `$ref`, aplica el esquema del estado devuelto, señala estados no documentados y campos que el esquema no declara, y exige el sobre de error en toda respuesta 4xx/5xx. Un desajuste muestra la ruta JSON, el valor y la regla incumplida.
 
@@ -172,7 +186,7 @@ El informe queda en `reports/e2e/latest.md` y, si algo falla, los logs de los co
 
 Requiere [oha](https://github.com/hatoo/oha) (`cargo install oha` o el binario de su release). [scripts/perf/run.sh](scripts/perf/run.sh) levanta la imagen con PostgreSQL (con `pg_stat_statements` y `auto_explain`) y sigue estos pasos:
 
-1. **Seed** ([seed.py](scripts/perf/seed.py)) por la API, con las mismas reglas del ledger que en producción. Crea un workspace con 3 años de historia: 20 cuentas en USD/BOB/EUR, 30 categorías, tipos de cambio mensuales, 20 presupuestos, ~50k transacciones (con reversos), 200 proyectos, 5k tareas, 30k entradas de tiempo, 2k vínculos proyecto↔transacción y 2k páginas con ~50k bloques. `PERF_SCALE=0.1` lo reduce para una prueba rápida.
+1. **Seed** ([seed.py](scripts/perf/seed.py)) por la API, con las mismas reglas del ledger que en producción. Registra su usuario y lo verifica con el enlace que lee de Mailpit (`--mailpit-url`, ya incluido en el compose de E2E). Crea un workspace con 3 años de historia: 20 cuentas en USD/BOB/EUR, 30 categorías, tipos de cambio mensuales, 20 presupuestos, ~50k transacciones (con reversos), 200 proyectos, 5k tareas, 30k entradas de tiempo, 2k vínculos proyecto↔transacción y 2k páginas con ~50k bloques. `PERF_SCALE=0.1` lo reduce para una prueba rápida.
 2. **Medición** ([bench.py](scripts/perf/bench.py)) con oha (`PERF_DURATION=10s`, `PERF_CONNECTIONS=8`) de los endpoints pesados: cuentas con saldos, patrimonio, cashflow anual, estado de presupuesto, transacciones paginadas, economía del proyecto, resumen de horas, búsqueda y backlinks. Genera una tabla p50/p95/p99, rps y errores. Falla si algún p95 supera su umbral en [thresholds.json](scripts/perf/thresholds.json).
 3. **Planes** ([explain.py](scripts/perf/explain.py)): `EXPLAIN (ANALYZE, BUFFERS)` de las consultas reales de cada endpoint, capturados con `auto_explain`, y el top de `pg_stat_statements`.
 

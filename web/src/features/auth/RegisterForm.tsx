@@ -7,17 +7,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useMounted } from "@/hooks/use-mounted";
 import { type DescribedError, describeError } from "@/lib/errors";
-import { routes, safeNext } from "@/lib/routes";
+import { routes } from "@/lib/routes";
 import { browserTimeZone } from "@/lib/time";
 import { postSession } from "./api";
+import { CheckEmail } from "./CheckEmail";
 
 interface RegisterFormProps {
 	next: string | null;
 }
 
+/** Longitud máxima que la API acepta en la ruta `next` del enlace de correo. */
+const NEXT_MAX = 512;
+
 /**
  * Crear cuenta: nombre, email, contraseña y zona horaria (por defecto, la del
- * navegador). La API crea también el workspace personal con esa zona.
+ * navegador). Después pide revisar el correo, igual exista o no ya la cuenta;
+ * `next` viaja en el enlace de confirmación (ADR 0015).
  */
 export function RegisterForm({ next }: RegisterFormProps) {
 	const id = useId();
@@ -27,6 +32,7 @@ export function RegisterForm({ next }: RegisterFormProps) {
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<DescribedError | null>(null);
 	const [local, setLocal] = useState<Record<string, string>>({});
+	const [sentTo, setSentTo] = useState<string | null>(null);
 
 	// La zona del navegador solo se conoce en el cliente.
 	useEffect(() => setTimezone((current) => current || browserTimeZone()), []);
@@ -55,13 +61,21 @@ export function RegisterForm({ next }: RegisterFormProps) {
 				email: email.trim(),
 				password,
 				timezone: timezone || null,
+				...(next && next.length <= NEXT_MAX ? { next } : {}),
 			});
-			window.location.assign(safeNext(next, "/"));
+			setSentTo(email.trim());
+			setPending(false);
 		} catch (err) {
 			setError(describeError(err, "auth.register"));
 			setPending(false);
 		}
 	};
+
+	if (sentTo) {
+		return (
+			<CheckEmail email={sentTo} next={next} onBack={() => setSentTo(null)} />
+		);
+	}
 
 	return (
 		<div className="flex flex-col gap-7">

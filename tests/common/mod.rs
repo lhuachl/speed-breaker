@@ -62,36 +62,61 @@ pub fn app_without_mail(db: PgPool) -> Router {
     )
 }
 
-/// Procesa los envíos de invitación pendientes y devuelve los correos enviados.
-pub async fn deliver_invitation_emails(db: &PgPool) -> Vec<OutgoingEmail> {
+/// Procesa los correos pendientes (invitaciones y registro) y devuelve los enviados.
+pub async fn deliver_emails(db: &PgPool) -> Vec<OutgoingEmail> {
     let (mailer, outbox) = Mailer::memory();
-    let worker = Worker::new(db.clone()).register(
-        identity_jobs::SEND_INVITATION,
-        identity_jobs::send_invitation_handler(mailer, TEST_BASE_URL.to_owned()),
-    );
+    let base = || TEST_BASE_URL.to_owned();
+    let worker = Worker::new(db.clone())
+        .register(
+            identity_jobs::SEND_INVITATION,
+            identity_jobs::send_invitation_handler(mailer.clone(), base()),
+        )
+        .register(
+            identity_jobs::SEND_VERIFICATION,
+            identity_jobs::send_verification_handler(mailer.clone(), base()),
+        )
+        .register(
+            identity_jobs::RESEND_VERIFICATION,
+            identity_jobs::resend_verification_handler(mailer.clone(), base()),
+        )
+        .register(
+            identity_jobs::SEND_REGISTRATION_NOTICE,
+            identity_jobs::send_registration_notice_handler(mailer, base()),
+        );
     while worker.run_once(Utc::now()).await.expect("job queue") != Outcome::Idle {}
     outbox.sent()
 }
 
-/// Token de invitación contenido en el enlace de un correo.
+/// Token contenido en el enlace de un correo (invitación o verificación).
 pub fn token_from(email: &OutgoingEmail) -> String {
     let start = email.text_body.find("token=").expect("link with token") + "token=".len();
     email.text_body[start..]
-        .split_whitespace()
+        .split(|c: char| c.is_whitespace() || c == '&')
         .next()
         .expect("token value")
         .to_owned()
 }
 
-/// Entrega los correos pendientes y devuelve el token del último enviado a `recipient`.
-pub async fn invitation_token_for(db: &PgPool, recipient: &str) -> String {
-    let emails = deliver_invitation_emails(db).await;
+async fn last_token(db: &PgPool, recipient: &str, path: &str) -> String {
+    let recipient = recipient.trim().to_lowercase();
+    let emails = deliver_emails(db).await;
     let email = emails
         .iter()
         .rev()
-        .find(|e| e.to == recipient)
-        .unwrap_or_else(|| panic!("no invitation email for {recipient}"));
+        .find(|e| e.to == recipient && e.text_body.contains(path))
+        .unwrap_or_else(|| panic!("no email with {path} for {recipient}"));
     token_from(email)
+}
+
+/// Entrega los correos pendientes y devuelve el token de la última invitación a `recipient`.
+pub async fn invitation_token_for(db: &PgPool, recipient: &str) -> String {
+    last_token(db, recipient, "/invitations/accept?").await
+}
+
+/// Entrega los correos pendientes y devuelve el token del último enlace de
+/// verificación enviado a `recipient`.
+pub async fn verification_token_for(db: &PgPool, recipient: &str) -> String {
+    last_token(db, recipient, "/verificar?").await
 }
 
 pub struct Client {
@@ -195,19 +220,38 @@ pub struct Session {
     pub user_id: String,
 }
 
-pub async fn register(db: &PgPool, email: &str) -> Session {
-    let (status, body) = Client::new(db)
-        .post(
-            "/api/v1/auth/register",
-            json!({ "email": email, "password": PASSWORD, "display_name": "Test" }),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED, "register failed: {body}");
+/// Sesión contenida en un `AuthOutcome`.
+pub fn session_from(body: &Value) -> Session {
     Session {
         access: body["tokens"]["access_token"].as_str().unwrap().to_owned(),
         refresh: body["tokens"]["refresh_token"].as_str().unwrap().to_owned(),
         user_id: body["user"]["id"].as_str().unwrap().to_owned(),
     }
+}
+
+/// Registra una cuenta como lo haría una persona: pide el registro, abre el
+/// enlace que llega por correo y se queda con la sesión que devuelve.
+pub async fn register_with(db: &PgPool, request: Value) -> Session {
+    let (status, body) = Client::new(db)
+        .post("/api/v1/auth/register", request.clone())
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "register failed: {body}");
+
+    let email = request["email"].as_str().expect("email");
+    let token = verification_token_for(db, email).await;
+    let (status, body) = Client::new(db)
+        .post("/api/v1/auth/verify-email", json!({ "token": token }))
+        .await;
+    assert_eq!(status, StatusCode::OK, "verification failed: {body}");
+    session_from(&body)
+}
+
+pub async fn register(db: &PgPool, email: &str) -> Session {
+    register_with(
+        db,
+        json!({ "email": email, "password": PASSWORD, "display_name": "Test" }),
+    )
+    .await
 }
 
 pub async fn personal_workspace_id(db: &PgPool, session: &Session) -> String {
@@ -260,4 +304,9 @@ pub async fn invite_and_accept(
         .post("/api/v1/invitations/accept", json!({ "token": token }))
         .await;
     assert_eq!(status, StatusCode::OK, "accept failed: {body}");
+}
+
+/// Alias de [`deliver_emails`] que usan las pruebas de invitaciones.
+pub async fn deliver_invitation_emails(db: &PgPool) -> Vec<OutgoingEmail> {
+    deliver_emails(db).await
 }

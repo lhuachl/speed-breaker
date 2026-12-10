@@ -1,5 +1,10 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { PASSWORD, registerViaUi, uniqueEmail } from "./helpers";
+import {
+	confirmEmail,
+	registerViaUi,
+	submitRegistration,
+	uniqueEmail,
+} from "./helpers";
 import {
 	createSharedWorkspace,
 	invitationToken,
@@ -44,14 +49,9 @@ async function acceptAsNewUser(
 		page.getByText("Entra o crea tu cuenta para aceptar la invitación."),
 	).toBeVisible();
 	await page.getByRole("link", { name: "Crear una cuenta" }).click();
-	await expect(
-		page.getByRole("button", { name: "Crear cuenta" }),
-	).toBeEnabled();
-	await page.getByLabel("Nombre").fill(name);
-	await page.getByLabel("Email").fill(email);
-	await page.getByLabel("Contraseña", { exact: true }).fill(PASSWORD);
-	await page.getByRole("button", { name: "Crear cuenta" }).click();
-
+	await submitRegistration(page, { name, email });
+	// El enlace del correo conserva `next`: al confirmar vuelve a la invitación.
+	await confirmEmail(page, email);
 	await expect(page).toHaveURL(/\/invitacion\?token=/);
 	await expect(page.getByText(`Vas a aceptar como ${email}`)).toBeVisible();
 	await page.getByRole("button", { name: "Aceptar invitación" }).click();

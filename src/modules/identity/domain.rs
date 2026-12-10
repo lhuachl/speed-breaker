@@ -147,6 +147,43 @@ pub fn validate_timezone(raw: &str) -> Result<String, AppError> {
         })
 }
 
+/// Longitud máxima de la ruta `next` que acompaña a un enlace de verificación.
+pub const NEXT_PATH_MAX: usize = 512;
+
+/// Ruta interna a la que volver tras confirmar el correo. Solo rutas relativas
+/// al propio origen: sin esquema, sin `//host` ni barras invertidas (redirección
+/// abierta), sin espacios ni caracteres de control, y fuera del BFF.
+pub fn validate_next_path(raw: &str) -> Result<String, AppError> {
+    let ok = raw.len() <= NEXT_PATH_MAX
+        && raw.starts_with('/')
+        && !raw.starts_with("//")
+        && !raw.starts_with("/bff/")
+        && !raw
+            .chars()
+            .any(|c| c == '\\' || c.is_whitespace() || c.is_control());
+    if ok {
+        Ok(raw.to_owned())
+    } else {
+        Err(AppError::invalid_field(
+            "next",
+            "must be a relative path of this application",
+        ))
+    }
+}
+
+/// Codifica un valor para la query de una URL (RFC 3986: solo quedan sin
+/// escapar los caracteres no reservados).
+pub fn encode_query_value(raw: &str) -> String {
+    raw.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
 /// Resultado de cruzar una identidad de Google con los usuarios existentes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GoogleLink {
@@ -181,6 +218,36 @@ pub fn decide_google_link(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn next_paths_outside_the_application_are_rejected_as_invalid() {
+        assert!(validate_next_path("/invitacion?token=sbi_abc").is_ok());
+        let long = format!("/{}", "a".repeat(NEXT_PATH_MAX));
+        for bad in [
+            "https://evil.example",
+            "//evil.example",
+            "/\\evil.example",
+            "invitacion",
+            "/bff/auth/logout",
+            "/a b",
+            "/a\n",
+            "",
+            long.as_str(),
+        ] {
+            assert!(
+                validate_next_path(bad).is_err(),
+                "{bad:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn query_values_escape_everything_but_unreserved_characters() {
+        assert_eq!(
+            encode_query_value("/invitacion?token=sbi_a-b&x=ñ"),
+            "%2Finvitacion%3Ftoken%3Dsbi_a-b%26x%3D%C3%B1"
+        );
+    }
 
     #[test]
     fn roles_are_ordered_by_privilege() {

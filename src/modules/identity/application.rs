@@ -1,6 +1,6 @@
 //! Casos de uso de identidad y tenancy. Aquí viven las reglas de autorización
-//! entre miembros: quién puede asignar qué rol, rotación de sesiones y
-//! aceptación de invitaciones.
+//! entre miembros: quién puede asignar qué rol, registro con verificación de
+//! email (ADR 0015), rotación de sesiones y aceptación de invitaciones.
 
 use std::sync::OnceLock;
 
@@ -17,13 +17,14 @@ use crate::infrastructure::mail::OutgoingEmail;
 pub use crate::modules::identity::domain::Role;
 
 use crate::modules::identity::domain::{
-    GoogleLink, assignable, decide_google_link, normalize_email, validate_api_key_name,
-    validate_display_name, validate_password, validate_timezone, validate_workspace_name,
+    GoogleLink, assignable, decide_google_link, encode_query_value, normalize_email,
+    validate_api_key_name, validate_display_name, validate_next_path, validate_password,
+    validate_timezone, validate_workspace_name,
 };
 use crate::modules::identity::repository::{self as repo, UserRow, is_unique_violation};
 use crate::modules::identity::tokens::{
     hash_password, hash_token, issue_access_token, new_api_key, new_invitation_token,
-    new_refresh_token, verify_password,
+    new_refresh_token, new_verification_token, verify_password,
 };
 use crate::shared::errors::AppError;
 use crate::shared::ids::new_id;
@@ -31,6 +32,8 @@ use crate::shared::pagination::{Cursor, Page, PageRequest, split_page};
 use crate::shared::time::{Tz, parse_timezone};
 
 const INVITATION_TTL_DAYS: i64 = 7;
+/// Horas de validez de un enlace de verificación de email.
+pub const VERIFICATION_TTL_HOURS: i64 = 24;
 /// Días que se conservan las sesiones vencidas antes de borrarlas.
 pub const EXPIRED_SESSION_RETENTION_DAYS: i64 = 1;
 const DISPLAY_NAME_MAX: usize = 80;
@@ -70,6 +73,23 @@ pub struct AuthOutcome {
     pub user: UserView,
     /// Tokens de la nueva sesión.
     pub tokens: TokenPair,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+/// Respuesta de registrarse o pedir otro enlace. Es la misma exista o no la
+/// cuenta: nada en ella permite saber qué emails están registrados.
+pub struct VerificationSent {
+    /// Siempre `verification_sent`.
+    #[schema(example = "verification_sent")]
+    pub status: &'static str,
+}
+
+impl Default for VerificationSent {
+    fn default() -> Self {
+        Self {
+            status: "verification_sent",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -253,61 +273,320 @@ fn dummy_hash() -> &'static str {
 }
 
 /// Crea usuario y su workspace personal (rol owner) en la misma transacción. El
-/// workspace toma la zona horaria del usuario (`UTC` si no se indica).
+/// workspace toma la zona horaria del usuario (`UTC` si no se indica). `None`
+/// si el email ya está registrado (no se crea nada).
 async fn create_user_with_personal_workspace(
     tx: &mut Transaction<'_, Postgres>,
     email: &str,
     display_name: &str,
     password_hash: Option<&str>,
     timezone: Option<&str>,
-) -> Result<Uuid, AppError> {
+    email_verified_at: Option<DateTime<Utc>>,
+) -> Result<Option<Uuid>, AppError> {
     let user_id = new_id();
-    repo::insert_user(
+    let created = repo::insert_user_if_absent(
         &mut **tx,
         user_id,
         email,
         display_name,
         password_hash,
         timezone,
+        email_verified_at,
     )
-    .await
-    .map_err(|err| unique_conflict(err, "email is already registered"))?;
+    .await?;
+    if !created {
+        return Ok(None);
+    }
 
     let workspace_id = new_id();
     repo::insert_workspace(&mut **tx, workspace_id, "Personal", "personal", user_id).await?;
     repo::insert_member(&mut **tx, workspace_id, user_id, Role::Owner.as_str()).await?;
-    Ok(user_id)
+    Ok(Some(user_id))
 }
 
-// ----------------------------------------------------------- autenticación
+// -------------------------------------------- registro y verificación de email
 
-/// Registra una cuenta con email y contraseña y crea su workspace personal en la
-/// misma transacción. `timezone` (IANA, opcional) es la del usuario y la de su
-/// workspace personal.
-pub async fn register(
-    db: &PgPool,
-    auth: &AuthConfig,
-    email_raw: &str,
-    password: &str,
-    display_name_raw: &str,
-    timezone: Option<&str>,
-) -> Result<AuthOutcome, AppError> {
-    let email = normalize_email(email_raw)?;
-    validate_password(password)?;
-    let display_name = validate_display_name(display_name_raw)?;
-    let timezone = timezone.map(validate_timezone).transpose()?;
+/// Datos de un registro con email y contraseña.
+#[derive(Debug, Clone, Copy)]
+pub struct Registration<'a> {
+    /// Email de la cuenta; solo se confirma al abrir el enlace enviado a él.
+    pub email: &'a str,
+    /// Contraseña en claro (solo se guarda su hash).
+    pub password: &'a str,
+    /// Nombre visible.
+    pub display_name: &'a str,
+    /// Zona horaria IANA del usuario y de su workspace personal; `UTC` si falta.
+    pub timezone: Option<&'a str>,
+    /// Ruta de la web a la que volver tras confirmar, incluida en el enlace.
+    pub next: Option<&'a str>,
+}
 
-    let password_hash = hash_password_blocking(password.to_owned()).await?;
+/// Registra una cuenta pendiente de confirmar y encola su correo (ADR 0015).
+///
+/// No revela si el email ya existía: valida lo mismo, calcula el hash de la
+/// contraseña y termina igual en los tres casos.
+///
+/// - Email nuevo: crea usuario sin verificar y workspace personal, y envía el
+///   enlace de verificación.
+/// - Email sin verificar: gana este registro (nombre, zona y contraseña) y se
+///   envía otro enlace. No se crea nada más.
+/// - Email verificado: no cambia nada; se avisa a su dueño por correo.
+pub async fn register(db: &PgPool, registration: Registration<'_>) -> Result<(), AppError> {
+    let email = normalize_email(registration.email)?;
+    validate_password(registration.password)?;
+    let display_name = validate_display_name(registration.display_name)?;
+    let timezone = registration.timezone.map(validate_timezone).transpose()?;
+    let next = registration.next.map(validate_next_path).transpose()?;
+
+    // Antes de mirar si existe: el coste de argon2 domina el tiempo de respuesta.
+    let password_hash = hash_password_blocking(registration.password.to_owned()).await?;
 
     let mut tx = db.begin().await?;
-    let user_id = create_user_with_personal_workspace(
+    let created = create_user_with_personal_workspace(
         &mut tx,
         &email,
         &display_name,
         Some(&password_hash),
         timezone.as_deref(),
+        None,
     )
     .await?;
+    match created {
+        Some(user_id) => {
+            start_verification(&mut tx, user_id, &password_hash, next.as_deref()).await?;
+        }
+        None => {
+            let user = repo::lock_user_by_email(&mut *tx, &email)
+                .await?
+                .ok_or(AppError::NotFound)?;
+            if user.email_verified_at.is_some() {
+                enqueue_registration_notice(&mut tx, user.id).await?;
+            } else {
+                repo::replace_unverified_profile(
+                    &mut *tx,
+                    user.id,
+                    &display_name,
+                    &password_hash,
+                    timezone.as_deref(),
+                )
+                .await?;
+                repo::update_personal_workspace_timezone(
+                    &mut *tx,
+                    user.id,
+                    timezone.as_deref().unwrap_or("UTC"),
+                )
+                .await?;
+                let next = match next {
+                    Some(next) => Some(next),
+                    None => repo::latest_verification_next(&mut *tx, user.id).await?,
+                };
+                start_verification(&mut tx, user.id, &password_hash, next.as_deref()).await?;
+            }
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Guarda un enlace pendiente ligado a `password_hash`. El token real se genera
+/// al enviar el correo; hasta entonces la fila lleva el hash de uno que nadie
+/// conoce.
+async fn insert_pending_verification(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    password_hash: &str,
+    next: Option<&str>,
+) -> Result<Uuid, AppError> {
+    let id = new_id();
+    repo::insert_verification(
+        &mut **tx,
+        id,
+        user_id,
+        &hash_token(&new_verification_token()),
+        password_hash,
+        next,
+        Utc::now() + Duration::hours(VERIFICATION_TTL_HOURS),
+    )
+    .await?;
+    Ok(id)
+}
+
+/// Enlace pendiente y su envío en la misma transacción (outbox).
+async fn start_verification(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    password_hash: &str,
+    next: Option<&str>,
+) -> Result<(), AppError> {
+    let id = insert_pending_verification(tx, user_id, password_hash, next).await?;
+    jobs::enqueue(
+        &mut **tx,
+        NewJob {
+            kind: SEND_VERIFICATION_JOB,
+            payload: serde_json::json!({ "verification_id": id }),
+            run_at: Utc::now(),
+            dedupe_key: None,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+async fn enqueue_registration_notice(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+) -> Result<(), AppError> {
+    let dedupe_key = format!("{SEND_REGISTRATION_NOTICE_JOB}:{user_id}");
+    jobs::enqueue(
+        &mut **tx,
+        NewJob {
+            kind: SEND_REGISTRATION_NOTICE_JOB,
+            payload: serde_json::json!({ "user_id": user_id }),
+            run_at: Utc::now(),
+            dedupe_key: Some(&dedupe_key),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// Pide otro enlace de verificación. La petición solo encola el trabajo, así que
+/// hace lo mismo (y tarda lo mismo) exista o no la cuenta; el worker decide si
+/// hay algo que enviar.
+pub async fn resend_verification(db: &PgPool, email_raw: &str) -> Result<(), AppError> {
+    let email = normalize_email(email_raw)?;
+    let dedupe_key = format!("{RESEND_VERIFICATION_JOB}:{email}");
+    jobs::enqueue(
+        db,
+        NewJob {
+            kind: RESEND_VERIFICATION_JOB,
+            payload: serde_json::json!({ "email": email }),
+            run_at: Utc::now(),
+            dedupe_key: Some(&dedupe_key),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// Crea un enlace nuevo para un usuario sin verificar, con su contraseña actual y
+/// la ruta `next` del enlace anterior. `None` si no hay nada que reenviar.
+pub async fn reissue_verification(db: &PgPool, email: &str) -> Result<Option<Uuid>, AppError> {
+    let mut tx = db.begin().await?;
+    let Some(user) = repo::lock_user_by_email(&mut *tx, email).await? else {
+        return Ok(None);
+    };
+    let (None, Some(password_hash)) = (user.email_verified_at, user.password_hash) else {
+        return Ok(None);
+    };
+    let next = repo::latest_verification_next(&mut *tx, user.id).await?;
+    let id = insert_pending_verification(&mut tx, user.id, &password_hash, next.as_deref()).await?;
+    tx.commit().await?;
+    Ok(Some(id))
+}
+
+/// Tipo del job que envía un enlace de verificación (`identity::jobs`).
+pub const SEND_VERIFICATION_JOB: &str = "identity.send_verification";
+/// Tipo del job que atiende `POST /auth/resend-verification`.
+pub const RESEND_VERIFICATION_JOB: &str = "identity.resend_verification";
+/// Tipo del job que avisa de un intento de registro sobre una cuenta existente.
+pub const SEND_REGISTRATION_NOTICE_JOB: &str = "identity.send_registration_notice";
+
+/// Prepara el correo de un enlace pendiente: genera un token nuevo, guarda solo
+/// su hash y devuelve el correo. `None` si ya no hay nada que enviar (usado,
+/// vencido o cuenta ya verificada).
+pub async fn prepare_verification_email(
+    db: &PgPool,
+    verification_id: Uuid,
+    app_base_url: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<OutgoingEmail>, AppError> {
+    let Some(row) = repo::find_verification_for_email(db, verification_id, now).await? else {
+        return Ok(None);
+    };
+    let token = new_verification_token();
+    if repo::set_verification_token_hash(db, verification_id, &hash_token(&token)).await? == 0 {
+        return Ok(None);
+    }
+
+    let mut url = format!("{app_base_url}/verificar?token={token}");
+    if let Some(next) = &row.next_path {
+        url.push_str("&next=");
+        url.push_str(&encode_query_value(next));
+    }
+    Ok(Some(verification_email(&row.email, &url, row.expires_at)))
+}
+
+/// Prepara el aviso al dueño de una cuenta de que intentaron registrarla otra vez.
+pub async fn prepare_registration_notice(
+    db: &PgPool,
+    user_id: Uuid,
+    app_base_url: &str,
+) -> Result<Option<OutgoingEmail>, AppError> {
+    Ok(repo::find_user(db, user_id)
+        .await?
+        .map(|user| registration_notice_email(&user.email, &format!("{app_base_url}/entrar"))))
+}
+
+/// Texto del correo de verificación. No incluye el nombre que se escribió en el
+/// registro: es texto de quien hace la petición, no del dueño del buzón.
+pub fn verification_email(to: &str, verify_url: &str, expires_at: DateTime<Utc>) -> OutgoingEmail {
+    OutgoingEmail {
+        to: to.to_owned(),
+        subject: "Confirma tu correo en Speed-Breaker".to_owned(),
+        text_body: format!(
+            "Hola:\n\n\
+             Para terminar de crear tu cuenta en Speed-Breaker, abre este enlace y confirma tu correo:\n\
+             {verify_url}\n\n\
+             El enlace caduca el {expires} (UTC) y solo sirve una vez. Si no creaste esta cuenta, no lo abras: \
+             sin confirmar, nadie puede entrar con tu dirección.\n",
+            expires = expires_at.format("%Y-%m-%d %H:%M"),
+        ),
+    }
+}
+
+/// Texto del aviso de intento de registro sobre una cuenta existente.
+pub fn registration_notice_email(to: &str, login_url: &str) -> OutgoingEmail {
+    OutgoingEmail {
+        to: to.to_owned(),
+        subject: "Intentaron crear una cuenta con tu correo".to_owned(),
+        text_body: format!(
+            "Hola:\n\n\
+             Alguien intentó crear una cuenta en Speed-Breaker con esta dirección, que ya tiene una. \
+             No cambiamos nada.\n\n\
+             Si fuiste tú, entra aquí:\n\
+             {login_url}\n\n\
+             Si no fuiste tú, puedes ignorar este mensaje.\n"
+        ),
+    }
+}
+
+/// Confirma el email con el token del correo e inicia sesión. El token es de un
+/// solo uso; uno desconocido, vencido o ya usado da el mismo error.
+pub async fn verify_email(
+    db: &PgPool,
+    auth: &AuthConfig,
+    token: &str,
+) -> Result<AuthOutcome, AppError> {
+    let hash = hash_token(token);
+    let now = Utc::now();
+    let invalid = || AppError::VerificationTokenInvalid;
+
+    let mut tx = db.begin().await?;
+    let user_id = repo::find_verification_user(&mut *tx, &hash, now)
+        .await?
+        .ok_or_else(invalid)?;
+    // Primero el usuario y después el enlace, el mismo orden en todas las rutas:
+    // dos confirmaciones simultáneas se serializan aquí sin interbloquearse.
+    if !repo::lock_unverified_user(&mut *tx, user_id).await? {
+        return Err(invalid());
+    }
+    let password_hash = repo::consume_verification(&mut *tx, &hash)
+        .await?
+        .ok_or_else(invalid)?;
+    repo::mark_email_verified(&mut *tx, user_id, Some(&password_hash), now).await?;
+    repo::delete_user_verifications(&mut *tx, user_id).await?;
+
     let tokens = open_session(&mut *tx, auth, user_id).await?;
     let user = repo::find_user(&mut *tx, user_id)
         .await?
@@ -320,7 +599,12 @@ pub async fn register(
     })
 }
 
-/// Inicia sesión con email y contraseña. Un email inexistente y una contraseña incorrecta responden igual y tardan lo mismo.
+// ----------------------------------------------------------- autenticación
+
+/// Inicia sesión con email y contraseña. Un email inexistente y una contraseña
+/// incorrecta responden igual y tardan lo mismo. Con la contraseña correcta de
+/// una cuenta sin confirmar responde `EmailNotVerified`: solo lo ve quien ya la
+/// conoce.
 pub async fn login(
     db: &PgPool,
     auth: &AuthConfig,
@@ -341,6 +625,9 @@ pub async fn login(
         Some(row) if row.password_hash.is_some() && password_ok => row,
         _ => return Err(AppError::Unauthenticated),
     };
+    if user.email_verified_at.is_none() {
+        return Err(AppError::EmailNotVerified);
+    }
 
     let tokens = open_session(db, auth, user.id).await?;
     Ok(AuthOutcome {
@@ -417,7 +704,7 @@ pub async fn sign_in_with_google(
     let mut tx = db.begin().await?;
 
     let identity_user = repo::find_identity_user(&mut *tx, "google", &identity.subject).await?;
-    let email_user = repo::find_user_by_email(&mut *tx, &email).await?;
+    let email_user = repo::lock_user_by_email(&mut *tx, &email).await?;
 
     let user_id = match decide_google_link(
         identity_user.is_some(),
@@ -430,6 +717,14 @@ pub async fn sign_in_with_google(
         }
         GoogleLink::LinkExistingUser => {
             let user = email_user.ok_or(AppError::Unauthenticated)?;
+            if user.email_verified_at.is_none() {
+                // Nadie probó que esa cuenta fuera del dueño del correo: pierde la
+                // contraseña, el nombre y los enlaces pendientes de quien la creó.
+                let display_name = google_display_name(identity.name.as_deref(), &email);
+                repo::mark_email_verified(&mut *tx, user.id, None, Utc::now()).await?;
+                repo::delete_user_verifications(&mut *tx, user.id).await?;
+                repo::update_user(&mut *tx, user.id, Some(&display_name), None).await?;
+            }
             repo::insert_identity(
                 &mut *tx,
                 new_id(),
@@ -443,9 +738,18 @@ pub async fn sign_in_with_google(
         }
         GoogleLink::CreateUser => {
             let display_name = google_display_name(identity.name.as_deref(), &email);
-            let user_id =
-                create_user_with_personal_workspace(&mut tx, &email, &display_name, None, None)
-                    .await?;
+            let user_id = create_user_with_personal_workspace(
+                &mut tx,
+                &email,
+                &display_name,
+                None,
+                None,
+                Some(Utc::now()),
+            )
+            .await?
+            .ok_or_else(|| AppError::Conflict {
+                message: "sign-in raced with a registration; try again".to_owned(),
+            })?;
             repo::insert_identity(
                 &mut *tx,
                 new_id(),
@@ -997,6 +1301,8 @@ pub struct PurgeReport {
     /// Sesiones con el refresh token vencido hace más de
     /// [`EXPIRED_SESSION_RETENTION_DAYS`] días.
     pub sessions: u64,
+    /// Enlaces de verificación de email vencidos.
+    pub email_verifications: u64,
 }
 
 /// Borra datos de autenticación que ya no sirven. `now` es explícito para que
@@ -1006,9 +1312,11 @@ pub async fn purge_expired(db: &PgPool, now: DateTime<Utc>) -> Result<PurgeRepor
     let sessions =
         repo::purge_expired_sessions(db, now - Duration::days(EXPIRED_SESSION_RETENTION_DAYS))
             .await?;
+    let email_verifications = repo::purge_expired_verifications(db, now).await?;
     Ok(PurgeReport {
         oauth_states,
         sessions,
+        email_verifications,
     })
 }
 
@@ -1016,6 +1324,23 @@ pub async fn purge_expired(db: &PgPool, now: DateTime<Utc>) -> Result<PurgeRepor
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn verification_email_carries_the_link_and_expiry() {
+        let expires = Utc.with_ymd_and_hms(2026, 12, 11, 10, 30, 0).unwrap();
+        let url = "https://app.example.com/verificar?token=sbv_abc";
+        let email = verification_email("bea@example.com", url, expires);
+        assert_eq!(email.to, "bea@example.com");
+        assert!(email.text_body.contains(url));
+        assert!(email.text_body.contains("2026-12-11 10:30"));
+    }
+
+    #[test]
+    fn registration_notice_points_to_login_without_a_token() {
+        let email = registration_notice_email("bea@example.com", "https://app.example.com/entrar");
+        assert!(email.text_body.contains("https://app.example.com/entrar"));
+        assert!(!email.text_body.contains("token="));
+    }
 
     #[test]
     fn invitation_email_names_the_workspace_role_and_link() {
