@@ -145,3 +145,64 @@ test("a new API key shows its secret once and never again after reload", async (
 	);
 	expect(stored).not.toContain(token);
 });
+
+test("the owner transfers a shared workspace and can then leave it", async ({
+	page,
+	browser,
+}) => {
+	const { workspaceUrl } = await registerViaUi(page, { name: "Olga Dueña" });
+	const team = await createSharedWorkspace(page, workspaceUrl, "Traspaso E2E");
+	const guest = uniqueEmail("heredera");
+	await invite(page, guest, "Editor");
+	const heir = await acceptAsNewUser(browser, guest, "Eva Editora");
+
+	await page.goto(`${team}/ajustes/miembros`);
+	await page.getByRole("combobox", { name: "Nuevo propietario" }).click();
+	await page.getByRole("option", { name: /Eva Editora/ }).click();
+	await page.getByRole("button", { name: "Transferir propiedad" }).click();
+	const dialog = page.getByRole("alertdialog");
+	await expect(dialog).toContainText("Tú quedas como admin");
+	await dialog.getByRole("button", { name: "Transferir propiedad" }).click();
+
+	await expect(
+		page.getByText("Eva Editora es ahora propietario"),
+	).toBeVisible();
+	await expect(page.getByRole("row", { name: /Eva Editora/ })).toContainText(
+		"Propietario",
+	);
+	await expect(
+		page.getByRole("heading", { name: "Transferir propiedad" }),
+	).toHaveCount(0);
+
+	await heir.goto(`${team}/ajustes/miembros`);
+	await expect(
+		heir.getByRole("heading", { name: "Transferir propiedad" }),
+	).toBeVisible();
+
+	// Ya no es la dueña: ahora puede salir.
+	await page.goto(`${workspaceUrl}/ajustes/workspaces`);
+	await page.getByRole("button", { name: "Salir de Traspaso E2E" }).click();
+	await page
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Salir" })
+		.click();
+	await expect(
+		page.getByRole("button", { name: "Salir de Traspaso E2E" }),
+	).toHaveCount(0);
+	await heir.context().close();
+});
+
+test("working currencies are saved in the workspace", async ({ page }) => {
+	const { workspaceUrl } = await registerViaUi(page);
+	await page.goto(`${workspaceUrl}/ajustes/workspace`);
+	await page.getByRole("checkbox", { name: /^BOB/ }).check();
+	await page.getByRole("checkbox", { name: /^USD/ }).check();
+	await page.getByRole("button", { name: "Guardar divisas" }).click();
+	await expect(page.getByText("Divisas de trabajo guardadas.")).toBeVisible();
+
+	await page.reload();
+	await expect(
+		page.getByText("Se ofrecen en este orden: BOB, USD."),
+	).toBeVisible();
+	await expect(page.getByRole("checkbox", { name: /^BOB/ })).toBeChecked();
+});

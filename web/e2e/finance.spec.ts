@@ -416,3 +416,49 @@ test("a viewer sees the finances read-only", async ({ page, browser }) => {
 	await expect(v.getByRole("button", { name: "Crear cuenta" })).toHaveCount(0);
 	await viewer.context.close();
 });
+
+test("the ledger names the linked project and the overview charts the month", async ({
+	page,
+}) => {
+	await registerViaUi(page);
+	const ws = workspaceOf(page);
+	const account = await createAccount(page, ws, "Banco enlace", "USD");
+	const { data: project } = await bff(
+		page,
+		"POST",
+		`/workspaces/${ws}/projects`,
+		{ name: "Proyecto enlazado" },
+	);
+	const { data: income } = await bff(
+		page,
+		"POST",
+		`/workspaces/${ws}/finance/transactions`,
+		{
+			kind: "income",
+			account_id: account,
+			amount: "75.00",
+			description: "Cobro enlazado",
+		},
+		{ money: true },
+	);
+	await bff(
+		page,
+		"POST",
+		`/workspaces/${ws}/projects/${project.id}/transactions`,
+		{ transaction_id: income.id },
+	);
+
+	await page.goto(`/w/${ws}/finanzas/movimientos`);
+	await expect(
+		page.getByTestId("ledger-row").filter({ hasText: "Cobro enlazado" }),
+	).toContainText("Proyecto enlazado");
+
+	await page.goto(`/w/${ws}/finanzas`);
+	const cashflow = page.getByRole("region", { name: "Flujo de caja" });
+	await expect(
+		cashflow.getByRole("list", { name: "Flujo de caja por mes en USD" }),
+	).toBeVisible();
+	await expect(cashflow.getByRole("listitem", { name: /75,00/ })).toHaveCount(
+		1,
+	);
+});
