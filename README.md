@@ -59,6 +59,7 @@ Bajo `/api/v1/workspaces/{workspace_id}/finance` (lectura: viewer; escritura: ed
 | Transferencias y cambios | `POST /transfers` (misma divisa), `POST /exchanges` (con `fx_rate`) |
 | Presupuestos | `GET/POST /budgets`, `GET/PATCH/DELETE /budgets/{id}`, `GET /budgets/{id}/status` (periodo en días locales del workspace) |
 | Informes | `GET /cashflow?from=&to=` (instantes RFC 3339 o días `YYYY-MM-DD` locales; un día en `to` se incluye entero), `GET /net-worth` (`?target=` convierte solo con tipos registrados) |
+| Serie mensual | `GET /cashflow/monthly?from=YYYY-MM&to=YYYY-MM` (hasta 24 meses, meses locales del workspace): `months[]` con una línea por divisa (`income`, `expense`, `net`), todos los meses del rango, y `totals` de la serie |
 
 ## Stack
 

@@ -16,11 +16,12 @@ use crate::modules::analytics::application::{
 use crate::modules::analytics::http as analytics;
 use crate::modules::finance::application::{
     AccountChanges, AccountKind, AccountView, BalanceLine, BudgetChanges, BudgetPeriod,
-    BudgetStatusView, BudgetView, CashflowLine, CashflowView, CategoryChanges, CategoryKind,
-    CategoryView, CurrencyKind, CurrencyView, EntryView, ExchangeRateView, LedgerKind,
-    NetWorthConversion, NetWorthView, NewAccount, NewBudget, NewCategory, NewCurrency, NewExchange,
-    NewExchangeRate, NewTransaction, NewTransfer, RateUsed, ReverseTransaction, Side,
-    TransactionChanges, TransactionKind, TransactionStatus, TransactionSummary, TransactionView,
+    BudgetStatusView, BudgetView, CashflowLine, CashflowMonth, CashflowMonthlyView, CashflowView,
+    CategoryChanges, CategoryKind, CategoryView, CurrencyKind, CurrencyView, EntryView,
+    ExchangeRateView, LedgerKind, NetWorthConversion, NetWorthView, NewAccount, NewBudget,
+    NewCategory, NewCurrency, NewExchange, NewExchangeRate, NewTransaction, NewTransfer, RateUsed,
+    ReverseTransaction, Side, TransactionChanges, TransactionKind, TransactionStatus,
+    TransactionSummary, TransactionView,
 };
 use crate::modules::finance::http as finance;
 use crate::modules::identity::application::{
@@ -143,6 +144,7 @@ use crate::modules::time_tracking::http as time;
         finance::delete_budget,
         finance::budget_status,
         finance::cashflow,
+        finance::cashflow_monthly,
         finance::net_worth,
         analytics::project_economics,
     ),
@@ -219,6 +221,8 @@ use crate::modules::time_tracking::http as time;
         BudgetStatusView,
         CashflowLine,
         CashflowView,
+        CashflowMonth,
+        CashflowMonthlyView,
         BalanceLine,
         RateUsed,
         NetWorthConversion,

@@ -110,6 +110,15 @@ pub(crate) struct CashflowRow {
 }
 
 #[derive(Debug, Clone, FromRow)]
+pub(crate) struct BucketCashflowRow {
+    /// Tramo, empezando en 1.
+    pub bucket: i32,
+    pub currency: String,
+    pub income: Decimal,
+    pub expense: Decimal,
+}
+
+#[derive(Debug, Clone, FromRow)]
 pub(crate) struct BalanceRow {
     pub currency: String,
     pub amount: Decimal,
@@ -1145,6 +1154,36 @@ pub(crate) async fn cashflow(
     .bind(workspace_id)
     .bind(from)
     .bind(to)
+    .fetch_all(exec)
+    .await
+}
+
+/// [`cashflow`] repartido en tramos consecutivos con una sola consulta.
+/// `starts` son los inicios de cada tramo, ordenados, y `end` el fin del último.
+pub(crate) async fn cashflow_by_bucket(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    starts: &[DateTime<Utc>],
+    end: DateTime<Utc>,
+) -> sqlx::Result<Vec<BucketCashflowRow>> {
+    sqlx::query_as::<_, BucketCashflowRow>(
+        "SELECT width_bucket(t.occurred_at, $2::timestamptz[]) AS bucket, e.currency,
+                COALESCE(trim_scale(sum(CASE WHEN l.kind = 'income'
+                    THEN (CASE e.side WHEN 'credit' THEN e.amount ELSE -e.amount END) END)), 0) AS income,
+                COALESCE(trim_scale(sum(CASE WHEN l.kind = 'expense'
+                    THEN (CASE e.side WHEN 'debit' THEN e.amount ELSE -e.amount END) END)), 0) AS expense
+           FROM ledger_entries e
+           JOIN ledger_accounts l ON l.workspace_id = e.workspace_id AND l.id = e.ledger_account_id
+           JOIN transactions t ON t.workspace_id = e.workspace_id AND t.id = e.transaction_id
+          WHERE e.workspace_id = $1 AND l.kind IN ('income', 'expense')
+            AND t.occurred_at >= ($2::timestamptz[])[1]
+            AND t.occurred_at < $3
+          GROUP BY 1, e.currency
+          ORDER BY 1, e.currency",
+    )
+    .bind(workspace_id)
+    .bind(starts)
+    .bind(end)
     .fetch_all(exec)
     .await
 }

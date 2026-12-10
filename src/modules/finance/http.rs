@@ -20,15 +20,15 @@ use crate::api::state::AppState;
 use crate::infrastructure::idempotency::IdempotencyKey;
 use crate::modules::finance::application::{
     self as finance, AccountChanges, AccountView, BudgetChanges, BudgetStatusView, BudgetView,
-    CashflowView, CategoryChanges, CategoryKind, CategoryView, CurrencyView, ExchangeRateView,
-    NetWorthView, NewAccount, NewBudget, NewCategory, NewCurrency, NewExchange, NewExchangeRate,
-    NewTransaction, NewTransfer, ReverseTransaction, TransactionChanges, TransactionKind,
-    TransactionListFilter, TransactionStatus, TransactionView,
+    CashflowMonthlyView, CashflowView, CategoryChanges, CategoryKind, CategoryView, CurrencyView,
+    ExchangeRateView, NetWorthView, NewAccount, NewBudget, NewCategory, NewCurrency, NewExchange,
+    NewExchangeRate, NewTransaction, NewTransfer, ReverseTransaction, TransactionChanges,
+    TransactionKind, TransactionListFilter, TransactionStatus, TransactionView,
 };
 use crate::modules::identity::application::Role;
 use crate::shared::errors::AppError;
 use crate::shared::pagination::{Page, PageQuery, PageRequest};
-use crate::shared::time::DateOrInstant;
+use crate::shared::time::{DateOrInstant, YearMonth};
 
 const BASE: &str = "/api/v1/workspaces/{workspace_id}/finance";
 
@@ -141,6 +141,18 @@ pub struct CashflowQuery {
     /// (incluido entero, en la zona horaria del workspace).
     #[param(value_type = Option<String>, example = "2026-01-31")]
     pub to: Option<DateOrInstant>,
+}
+
+/// Parámetros de `GET /cashflow/monthly`.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct CashflowMonthlyQuery {
+    /// Primer mes (`YYYY-MM`, en la zona horaria del workspace).
+    #[param(value_type = String, example = "2026-01")]
+    pub from: YearMonth,
+    /// Último mes, incluido. El rango es de 24 meses como máximo.
+    #[param(value_type = String, example = "2026-12")]
+    pub to: YearMonth,
 }
 
 /// Parámetros de `GET /net-worth`.
@@ -833,6 +845,25 @@ pub async fn cashflow(
     ))
 }
 
+/// Ingresos, gastos y neto por divisa y mes local, de `from` a `to` incluidos.
+/// Devuelve todos los meses del rango y los totales de la serie.
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{workspace_id}/finance/cashflow/monthly", tag = "finance",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier"), CashflowMonthlyQuery),
+    responses((status = 200, body = CashflowMonthlyView), (status = 401), (status = 404), (status = 422))
+)]
+pub async fn cashflow_monthly(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiQuery(query): ApiQuery<CashflowMonthlyQuery>,
+) -> Result<Json<CashflowMonthlyView>, AppError> {
+    ctx.require(Role::Viewer)?;
+    Ok(Json(
+        finance::cashflow_monthly(&state.db, ctx.workspace_id, query.from, query.to).await?,
+    ))
+}
+
 /// Patrimonio por divisa y, con `target`, convertido con tipos registrados.
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{workspace_id}/finance/net-worth", tag = "finance",
@@ -906,5 +937,6 @@ pub fn routes() -> Router<AppState> {
         )
         .route(&at("/budgets/{id}/status"), get(budget_status))
         .route(&at("/cashflow"), get(cashflow))
+        .route(&at("/cashflow/monthly"), get(cashflow_monthly))
         .route(&at("/net-worth"), get(net_worth))
 }
