@@ -1,0 +1,9 @@
+# node_modules plano: es lo que esperan Gradle y el autolinking de React Native.
+nodeLinker: hoisted
+allowBuilds:
+  # Observador de ficheros de Metro/Jest: no hace falta compilarlo.
+  '@parcel/watcher': false
+peerDependencyRules:
+  allowedVersions:
+    # openapi-typescript declara typescript 5; la plantilla de Expo 58 usa 6.
+    'openapi-typescript>typescript': '6'

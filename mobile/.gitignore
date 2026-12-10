@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+dist/
+# Se generan con `expo prebuild` (CNG): no se versionan.
+/android/
+/ios/
+*.keystore
+expo-env.d.ts
+.env
+.env*.local
