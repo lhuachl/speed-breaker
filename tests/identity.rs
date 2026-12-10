@@ -682,3 +682,98 @@ async fn preferences_are_validated_and_private(db: PgPool) {
         StatusCode::FORBIDDEN
     );
 }
+
+// ------------------------------------------------------- divisas de trabajo
+
+#[sqlx::test]
+async fn admins_set_the_working_currencies_of_their_workspace(db: PgPool) {
+    let owner = register(&db, "wc-owner@example.com").await;
+    let editor = register(&db, "wc-editor@example.com").await;
+    let outsider = register(&db, "wc-outsider@example.com").await;
+    let ws = create_shared(&db, &owner, "Equipo").await;
+    invite_and_accept(&db, &owner, &ws, &editor, "wc-editor@example.com", "editor").await;
+    let client = Client::with_token(&db, &owner.access);
+    let url = format!("/api/v1/workspaces/{ws}");
+
+    let (_, body) = client.get(&url).await;
+    assert_eq!(body["working_currencies"], json!([]));
+
+    // Una divisa propia de este workspace sirve; la de otro, no.
+    let own = json!({ "code": "HOURS", "name": "Horas", "kind": "time", "scale": 2 });
+    let (status, _) = client.post(&format!("{url}/finance/currencies"), own).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let foreign_ws = personal_workspace_id(&db, &outsider).await;
+    let (status, _) = Client::with_token(&db, &outsider.access)
+        .post(
+            &format!("/api/v1/workspaces/{foreign_ws}/finance/currencies"),
+            json!({ "code": "VALES", "name": "Vales", "kind": "custom", "scale": 0 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, body) = client
+        .patch(
+            &url,
+            json!({ "working_currencies": ["BOB", "USD", "HOURS", "BOB"] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["working_currencies"], json!(["BOB", "USD", "HOURS"]));
+
+    // Otro cambio no las toca, y todos los miembros las ven (detalle y listado).
+    let (status, body) = client.patch(&url, json!({ "name": "Taller" })).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["working_currencies"], json!(["BOB", "USD", "HOURS"]));
+    let member = Client::with_token(&db, &editor.access);
+    assert_eq!(
+        member.get(&url).await.1["working_currencies"],
+        json!(["BOB", "USD", "HOURS"])
+    );
+    let (_, list) = member.get("/api/v1/workspaces").await;
+    let shared = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == json!(ws))
+        .expect("shared workspace");
+    assert_eq!(shared["working_currencies"], json!(["BOB", "USD", "HOURS"]));
+
+    for bad in [
+        json!(["VALES"]),
+        json!(["ZZZ"]),
+        json!(["usd"]),
+        json!([""]),
+        json!(["USD", "NOPE"]),
+        json!("USD"),
+    ] {
+        let (status, body) = client
+            .patch(&url, json!({ "working_currencies": bad }))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {body}");
+    }
+    let many: Vec<String> = (0..21).map(|n| format!("C{n:02}")).collect();
+    let (status, _) = client
+        .patch(&url, json!({ "working_currencies": many }))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let change = json!({ "working_currencies": ["EUR"] });
+    assert_eq!(
+        member.patch(&url, change.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        Client::with_token(&db, &outsider.access)
+            .patch(&url, change)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // La lista vacía las quita.
+    let (status, body) = client
+        .patch(&url, json!({ "working_currencies": [] }))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["working_currencies"], json!([]));
+}

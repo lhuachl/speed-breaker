@@ -74,6 +74,9 @@ pub struct UpdateWorkspaceRequest {
     /// Zona horaria IANA (`America/La_Paz`) con la que se cortan los días de los
     /// informes del workspace.
     pub timezone: Option<String>,
+    /// Divisas de trabajo, en orden de preferencia (hasta 20); reemplaza la
+    /// lista. Deben ser globales o propias de este workspace.
+    pub working_currencies: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -334,8 +337,9 @@ pub async fn get_workspace(
     ))
 }
 
-/// Cambia el nombre y/o la zona horaria de un workspace. Requiere rol admin o
-/// superior. La zona horaria decide cómo se cortan los días de los informes.
+/// Cambia el nombre, la zona horaria y/o las divisas de trabajo de un
+/// workspace. Requiere rol admin o superior. La zona horaria decide cómo se
+/// cortan los días de los informes.
 #[utoipa::path(
     patch, path = "/api/v1/workspaces/{workspace_id}", tag = "workspaces",
     security(("bearer" = [])),
@@ -344,7 +348,7 @@ pub async fn get_workspace(
     responses(
         (status = 200, body = WorkspaceView), (status = 401),
         (status = 403, description = "Below admin"), (status = 404),
-        (status = 422, description = "Invalid name or unknown IANA time zone")
+        (status = 422, description = "Invalid name, unknown IANA time zone or unknown currency")
     )
 )]
 pub async fn update_workspace(
@@ -360,6 +364,7 @@ pub async fn update_workspace(
             ctx.role,
             body.name.as_deref(),
             body.timezone.as_deref(),
+            body.working_currencies.as_deref(),
         )
         .await?,
     ))

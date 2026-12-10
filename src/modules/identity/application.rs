@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::config::AuthConfig;
 use crate::infrastructure::jobs::{self, NewJob};
 use crate::infrastructure::mail::OutgoingEmail;
+use crate::modules::finance::application as finance;
 /// Rol de workspace, reexportado para que otros módulos lo usen a través de la fachada.
 pub use crate::modules::identity::domain::Role;
 
@@ -27,6 +28,7 @@ use crate::modules::identity::tokens::{
 };
 use crate::shared::errors::AppError;
 use crate::shared::ids::new_id;
+use crate::shared::money::CurrencyCode;
 use crate::shared::pagination::{Cursor, Page, PageRequest, split_page};
 use crate::shared::time::{Tz, parse_timezone};
 
@@ -84,6 +86,9 @@ pub struct WorkspaceView {
     /// Zona horaria IANA con la que se cortan los días de los informes (ADR 0012).
     #[schema(example = "America/La_Paz")]
     pub timezone: String,
+    /// Divisas de trabajo del workspace, en el orden en que se eligieron: las
+    /// que los clientes ofrecen primero. Vacía si no se han elegido.
+    pub working_currencies: Vec<String>,
     /// Rol del usuario que consulta.
     pub role: Option<Role>,
     /// Fecha de creación.
@@ -166,6 +171,7 @@ fn workspace_view(row: repo::WorkspaceRow, role: Role) -> WorkspaceView {
         name: row.name,
         kind: row.kind,
         timezone: row.timezone,
+        working_currencies: row.working_currencies,
         role: Some(role),
         created_at: row.created_at,
     }
@@ -537,6 +543,7 @@ pub async fn list_workspaces(
                 name: row.name,
                 kind: row.kind,
                 timezone: row.timezone,
+                working_currencies: row.working_currencies,
                 role: Some(parse_role(&row.role)?),
                 created_at: row.created_at,
             })
@@ -575,20 +582,59 @@ pub async fn get_workspace(
     Ok(workspace_view(row, role))
 }
 
-/// Cambia el nombre y/o la zona horaria IANA de un workspace; un campo ausente
-/// no cambia. El handler exige rol admin o superior.
+/// Divisas de trabajo que admite como máximo un workspace.
+pub const WORKING_CURRENCIES_MAX: usize = 20;
+
+/// Sin repetidos, conservando el orden, y solo códigos que Finance muestra a
+/// este workspace (catálogo global o divisas propias).
+async fn validate_working_currencies(
+    db: &PgPool,
+    workspace_id: Uuid,
+    raw: &[String],
+) -> Result<Vec<String>, AppError> {
+    let invalid = |message: &str| AppError::invalid_field("working_currencies", message);
+    let mut codes: Vec<String> = Vec::new();
+    for code in raw {
+        let code = CurrencyCode::new(code).map_err(|_| invalid("invalid currency code"))?;
+        if !codes.iter().any(|known| known == code.as_str()) {
+            codes.push(String::from(code));
+        }
+        if codes.len() > WORKING_CURRENCIES_MAX {
+            return Err(invalid("at most 20 currencies"));
+        }
+    }
+    let visible = finance::currency_scales(db, workspace_id, &codes).await?;
+    if codes.iter().any(|code| !visible.contains_key(code)) {
+        return Err(invalid("unknown currency in this workspace"));
+    }
+    Ok(codes)
+}
+
+/// Cambia el nombre, la zona horaria IANA y/o las divisas de trabajo de un
+/// workspace; un campo ausente no cambia. El handler exige rol admin o superior.
 pub async fn update_workspace(
     db: &PgPool,
     workspace_id: Uuid,
     role: Role,
     name_raw: Option<&str>,
     timezone_raw: Option<&str>,
+    working_currencies_raw: Option<&[String]>,
 ) -> Result<WorkspaceView, AppError> {
     let name = name_raw.map(validate_workspace_name).transpose()?;
     let timezone = timezone_raw.map(validate_timezone).transpose()?;
-    let row = repo::update_workspace(db, workspace_id, name.as_deref(), timezone.as_deref())
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let working_currencies = match working_currencies_raw {
+        Some(raw) => Some(validate_working_currencies(db, workspace_id, raw).await?),
+        None => None,
+    };
+    let row = repo::update_workspace(
+        db,
+        workspace_id,
+        name.as_deref(),
+        timezone.as_deref(),
+        working_currencies.as_deref(),
+    )
+    .await?
+    .ok_or(AppError::NotFound)?;
     Ok(workspace_view(row, role))
 }
 

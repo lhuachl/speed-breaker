@@ -23,6 +23,7 @@ pub struct WorkspaceRow {
     pub name: String,
     pub kind: String,
     pub timezone: String,
+    pub working_currencies: Vec<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -32,6 +33,7 @@ pub struct WorkspaceWithRoleRow {
     pub name: String,
     pub kind: String,
     pub timezone: String,
+    pub working_currencies: Vec<String>,
     pub role: String,
     pub created_at: DateTime<Utc>,
 }
@@ -306,7 +308,8 @@ pub async fn find_workspace(
     id: Uuid,
 ) -> sqlx::Result<Option<WorkspaceRow>> {
     sqlx::query_as::<_, WorkspaceRow>(
-        "SELECT id, name, kind, timezone, created_at FROM workspaces WHERE id = $1",
+        "SELECT id, name, kind, timezone, working_currencies, created_at
+           FROM workspaces WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(exec)
@@ -320,7 +323,7 @@ pub async fn list_user_workspaces(
     page: &PageRequest,
 ) -> sqlx::Result<Vec<WorkspaceWithRoleRow>> {
     sqlx::query_as::<_, WorkspaceWithRoleRow>(
-        "SELECT w.id, w.name, w.kind, w.timezone, m.role, w.created_at
+        "SELECT w.id, w.name, w.kind, w.timezone, w.working_currencies, m.role, w.created_at
          FROM workspace_members m
          JOIN workspaces w ON w.id = m.workspace_id
          WHERE m.user_id = $1
@@ -351,22 +354,26 @@ pub async fn membership_role(
     .await
 }
 
-/// Cambia el nombre y/o la zona horaria; `None` deja el valor como está.
+/// Cambia el nombre, la zona horaria y/o las divisas de trabajo; `None` deja el
+/// valor como está.
 pub async fn update_workspace(
     exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
     name: Option<&str>,
     timezone: Option<&str>,
+    working_currencies: Option<&[String]>,
 ) -> sqlx::Result<Option<WorkspaceRow>> {
     sqlx::query_as::<_, WorkspaceRow>(
         "UPDATE workspaces
-         SET name = COALESCE($2, name), timezone = COALESCE($3, timezone), updated_at = now()
+         SET name = COALESCE($2, name), timezone = COALESCE($3, timezone),
+             working_currencies = COALESCE($4, working_currencies), updated_at = now()
          WHERE id = $1
-         RETURNING id, name, kind, timezone, created_at",
+         RETURNING id, name, kind, timezone, working_currencies, created_at",
     )
     .bind(workspace_id)
     .bind(name)
     .bind(timezone)
+    .bind(working_currencies)
     .fetch_optional(exec)
     .await
 }

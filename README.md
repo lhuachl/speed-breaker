@@ -29,6 +29,8 @@ Todos cuelgan de `/api/v1/workspaces/{workspace_id}` (ADR 0001). Leer exige `vie
 
 **Zona horaria (ADR 0012).** Cada workspace tiene una zona IANA (`timezone` en `GET /workspaces/{id}`). Al crearse toma la del usuario, y `admin` la cambia con `PATCH /workspaces/{id}` (`{"timezone": "America/La_Paz"}`). Los informes por días cortan los días a medianoche en esa zona y devuelven la zona usada en `timezone`: presupuestos, cashflow, economía de proyectos y resumen de horas. «Hoy» también es el día local del workspace.
 
+**Divisas de trabajo.** `GET /workspaces/{id}` devuelve `working_currencies` (en orden de preferencia) y `admin` las reemplaza con `PATCH /workspaces/{id}` (`{"working_currencies": ["BOB", "USD"]}`, hasta 20, globales o propias del workspace).
+
 | Recurso | Rutas |
 |---|---|
 | Proyectos | `GET, POST /projects` · `GET, PATCH, DELETE /projects/{id}` (borrar exige `admin`) |
