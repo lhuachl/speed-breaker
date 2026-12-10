@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import threading
 import time
 import urllib.parse
@@ -140,3 +141,23 @@ def wait_ready(base_url: str, timeout_s: float = 120.0) -> None:
             client._reset()
         time.sleep(1)
     raise TimeoutError(f"{base_url}/ready not ready after {timeout_s:.0f}s ({last})")
+
+
+def mailpit_token(mailpit_url: str, email: str, link_path: str, timeout_s: float = 30.0) -> str:
+    """Token del correo más reciente a `email` cuyo enlace contiene `link_path`.
+
+    `link_path` distingue el tipo de correo (`/verificar?`, `/invitations/accept?`):
+    el mismo buzón recibe varios. Espera a que el worker lo envíe.
+    """
+    mailpit = Client(mailpit_url)
+    pattern = re.compile(re.escape(link_path) + r"token=([A-Za-z0-9_\-]+)")
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        found = mailpit.request("GET", "/api/v1/search", query={"query": f'to:"{email}"'})
+        for message in (found.body or {}).get("messages") or []:
+            text = mailpit.request("GET", f"/api/v1/message/{message['ID']}").body.get("Text") or ""
+            match = pattern.search(text)
+            if match:
+                return match.group(1)
+        time.sleep(0.25)
+    raise TimeoutError(f"no email with {link_path} for {email} in Mailpit")
