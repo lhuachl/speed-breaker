@@ -20,18 +20,19 @@ pub use crate::modules::projects::domain::ProjectStatus;
 use crate::modules::finance::application::{self as finance, TransactionKind, TransactionSummary};
 use crate::modules::identity::application as identity;
 use crate::modules::projects::domain::{
-    PositionCursor, ProjectSort, TaskPriority, TaskSort, TaskStatus, completed_at_after, corrupt,
-    creates_cycle, next_position, validate_color, validate_dates, validate_description,
+    DayBound, PositionCursor, ProjectSort, TaskPriority, TaskSort, TaskStatus, completed_at_after,
+    corrupt, creates_cycle, next_position, validate_color, validate_dates, validate_description,
     validate_hourly_rate, validate_icon, validate_project_name, validate_task_title,
 };
 use crate::modules::projects::repository::{
     self as repo, ProjectData, ProjectRow, ProjectTransactionRow, TaskData, TaskFilterRow,
-    TaskKeyset, TaskRow, TaskScope,
+    TaskKeyset, TaskRow, TaskScope, WorkspaceTaskFilterRow,
 };
 use crate::shared::errors::AppError;
 use crate::shared::ids::new_id;
 use crate::shared::money::{CurrencyCode, Money};
 use crate::shared::pagination::{Cursor, Limit, Page, PageRequest, split_page};
+use crate::shared::time::{local_date, local_days_to_utc};
 
 /// Distingue en un PATCH un campo ausente (`None`) de uno enviado como `null`
 /// (`Some(None)`), que lo borra.
@@ -663,6 +664,76 @@ pub async fn list_subtasks(
     task_page(db, workspace_id, TaskScope::Children(task_id), filter, page).await
 }
 
+/// Filtros del listado de tareas de todo el workspace. Todos se combinan con «y».
+#[derive(Debug, Clone, Default)]
+pub struct WorkspaceTaskFilter {
+    /// Solo tareas en este estado.
+    pub status: Option<TaskStatus>,
+    /// Solo tareas de proyectos en este estado.
+    pub project_status: Option<ProjectStatus>,
+    /// Solo tareas de este proyecto.
+    pub project_id: Option<Uuid>,
+    /// Solo tareas de este responsable.
+    pub assignee_id: Option<Uuid>,
+    /// Fecha límite en este día o posterior.
+    pub due_after: Option<DayBound>,
+    /// Fecha límite en este día o anterior.
+    pub due_before: Option<DayBound>,
+    /// Solo la agenda del día local: en curso, por hacer vencidas hasta hoy y
+    /// hechas que vencían o se cerraron hoy.
+    pub today_agenda: bool,
+}
+
+/// Tareas de todos los proyectos del workspace en `now`, por fecha de creación.
+/// `today` (en los límites de fecha y en la agenda) es el día local del
+/// workspace en ese instante. Los filtros con ids ajenos dan una página vacía.
+pub async fn list_workspace_tasks(
+    db: &PgPool,
+    workspace_id: Uuid,
+    filter: &WorkspaceTaskFilter,
+    newest_first: bool,
+    page: &PageRequest,
+    now: DateTime<Utc>,
+) -> Result<Page<TaskView>, AppError> {
+    let tz = identity::workspace_timezone(db, workspace_id).await?;
+    let today = local_date(now, tz);
+    let due_after = filter.due_after.map(|bound| bound.resolve(today));
+    let due_before = filter.due_before.map(|bound| bound.resolve(today));
+    if let (Some(after), Some(before)) = (due_after, due_before)
+        && before < after
+    {
+        return Err(AppError::invalid_field(
+            "due_before",
+            "must be on or after due_after",
+        ));
+    }
+    let (start, end) = local_days_to_utc(today, today, tz);
+    let filter_row = WorkspaceTaskFilterRow {
+        status: filter.status.map(TaskStatus::as_str),
+        project_status: filter.project_status.map(ProjectStatus::as_str),
+        project_id: filter.project_id,
+        assignee_id: filter.assignee_id,
+        due_after,
+        due_before,
+        agenda: filter.today_agenda.then_some((today, start, end)),
+    };
+    let rows = repo::list_workspace_tasks(
+        db,
+        workspace_id,
+        &filter_row,
+        newest_first,
+        page.after,
+        page.fetch_limit(),
+    )
+    .await?;
+    let (rows, next_cursor) = split_page(rows, page.limit, |row| Cursor {
+        created_at: row.created_at,
+        id: row.id,
+    });
+    let data = rows.into_iter().map(task_view).collect::<Result<_, _>>()?;
+    Ok(Page { data, next_cursor })
+}
+
 /// Aplica cambios parciales a una tarea.
 ///
 /// Un cambio de padre bloquea antes la fila del proyecto, así dos cambios de
@@ -901,6 +972,51 @@ pub async fn linked_transaction_ids(
 pub struct LinkTransaction {
     /// Transacción del mismo workspace. No puede ser una reversión.
     pub transaction_id: Uuid,
+}
+
+/// Transacciones que admite como máximo una consulta de vínculos.
+pub const LINK_LOOKUP_MAX: usize = 200;
+
+/// Transacciones cuyo proyecto se quiere saber.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LookupProjectTransactions {
+    /// Hasta 200 identificadores de transacción.
+    #[schema(max_items = 200)]
+    pub transaction_ids: Vec<Uuid>,
+}
+
+/// Proyecto al que está vinculada una transacción.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct TransactionProject {
+    /// Transacción vinculada.
+    pub transaction_id: Uuid,
+    /// Su proyecto.
+    pub project_id: Uuid,
+}
+
+/// Proyecto de cada transacción vinculada de la lista. Las que no están
+/// vinculadas, no existen o son de otro workspace se omiten sin distinguirse.
+/// Lee solo los vínculos, nunca las tablas de Finance.
+pub async fn lookup_project_transactions(
+    db: &PgPool,
+    workspace_id: Uuid,
+    input: LookupProjectTransactions,
+) -> Result<Vec<TransactionProject>, AppError> {
+    if input.transaction_ids.len() > LINK_LOOKUP_MAX {
+        return Err(AppError::invalid_field(
+            "transaction_ids",
+            &format!("at most {LINK_LOOKUP_MAX} transactions"),
+        ));
+    }
+    let links = repo::links_for_transactions(db, workspace_id, &input.transaction_ids).await?;
+    Ok(links
+        .into_iter()
+        .map(|(transaction_id, project_id)| TransactionProject {
+            transaction_id,
+            project_id,
+        })
+        .collect())
 }
 
 /// Transacción vinculada a un proyecto. Los datos de la transacción se leen de

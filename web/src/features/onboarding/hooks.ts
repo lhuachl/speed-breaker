@@ -1,16 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { usePreferences } from "@/hooks/use-preferences";
 import { useProjects } from "@/hooks/use-projects";
 import { useTimer } from "@/hooks/use-timer";
+import { useWorkspace } from "@/hooks/use-workspaces";
 import { api, unwrap } from "@/lib/api/client";
 import { qk } from "@/lib/query";
 import type { StepFacts } from "./steps";
-import {
-	EMPTY_STATE,
-	type OnboardingState,
-	readState,
-	writeState,
-} from "./storage";
 
 export const onboardingKeys = {
 	anyEntry: (ws: string) =>
@@ -18,33 +13,6 @@ export const onboardingKeys = {
 	anyAccount: (ws: string) =>
 		[...qk.area(ws, "finance"), "onboarding", "any-account"] as const,
 };
-
-/** Estado local de la guía para un usuario, con escritura inmediata. */
-export function useOnboardingState(userId: string | undefined) {
-	const [state, setState] = useState<OnboardingState>(EMPTY_STATE);
-	const [loaded, setLoaded] = useState(false);
-	const current = useRef<OnboardingState>(EMPTY_STATE);
-
-	useEffect(() => {
-		current.current = readState(userId);
-		setState(current.current);
-		setLoaded(Boolean(userId));
-	}, [userId]);
-
-	// Se escribe en el acto, no dentro de un `setState`: «Saltar la guía» navega
-	// enseguida y el componente puede desmontarse antes de volver a pintar.
-	const update = useCallback(
-		(change: (current: OnboardingState) => OnboardingState) => {
-			const next = change(current.current);
-			current.current = next;
-			if (userId) writeState(userId, next);
-			setState(next);
-		},
-		[userId],
-	);
-
-	return { state, loaded, update };
-}
 
 /** ¿Hay alguna entrada de tiempo del usuario en este workspace? (una sola fila basta). */
 function useAnyTimeEntry(ws: string) {
@@ -79,34 +47,41 @@ function useAnyAccount(ws: string) {
 	});
 }
 
-/** Hechos de la guía: lo que dicen la API y el estado local. */
-export function useStepFacts(ws: string, state: OnboardingState) {
+/** Hechos de la guía: los datos del workspace y lo que el usuario confirmó. */
+export function useStepFacts(ws: string) {
+	const { workspace } = useWorkspace(ws);
+	const preferences = usePreferences(ws);
 	const projects = useProjects(ws);
 	const timer = useTimer(ws);
 	const entries = useAnyTimeEntry(ws);
 	const accounts = useAnyAccount(ws);
 
-	const picked = new Set(state.currencies[ws] ?? []);
+	const confirmed = new Set(preferences.data?.onboarding.completed_steps ?? []);
+	const picked = new Set(workspace?.working_currencies ?? []);
 	for (const project of projects.data ?? []) {
 		if (project.hourly_rate?.currency) picked.add(project.hourly_rate.currency);
 	}
 
 	const facts: StepFacts = {
-		zoneConfirmed: Boolean(state.zones[ws]),
+		zoneConfirmed: confirmed.has("timezone"),
 		currencyCount: picked.size,
+		currenciesConfirmed: confirmed.has("currencies"),
 		projectCount: projects.data?.length ?? 0,
 		hasTime: Boolean(timer.data?.running) || entries.data === true,
 		accountCount: accounts.data ?? 0,
-		accountSkipped: Boolean(state.accountSkipped[ws]),
+		accountSkipped: confirmed.has("account"),
 	};
 
 	const isLoading =
+		preferences.isLoading ||
 		projects.isLoading ||
 		timer.isLoading ||
 		entries.isLoading ||
 		accounts.isLoading;
-	const error = projects.error ?? timer.error ?? entries.error ?? null;
+	const error =
+		preferences.error ?? projects.error ?? timer.error ?? entries.error ?? null;
 	const refetch = () => {
+		void preferences.refetch();
 		void projects.refetch();
 		void timer.refetch();
 		void entries.refetch();
@@ -114,6 +89,7 @@ export function useStepFacts(ws: string, state: OnboardingState) {
 	};
 
 	return {
+		preferences: preferences.data,
 		facts,
 		isLoading,
 		error,

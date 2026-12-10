@@ -1,9 +1,10 @@
 import { UserMinusIcon, UserPlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { ErrorNotice } from "@/components/states/ErrorNotice";
 import { FormError } from "@/components/states/FormError";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import {
 	Select,
 	SelectContent,
@@ -27,6 +28,7 @@ import {
 	useChangeRole,
 	useMembers,
 	useRemoveMember,
+	useTransferOwnership,
 } from "../hooks";
 import { settingsRoutes } from "../nav";
 import {
@@ -40,7 +42,7 @@ import {
 import type { SectionProps } from "./types";
 
 /** Miembros con su rol. Los admins cambian roles y quitan miembros dentro de las reglas. */
-export function MembersSection({ ws, me, role }: SectionProps) {
+export function MembersSection({ ws, workspace, me, role }: SectionProps) {
 	const members = useMembers(ws);
 	const changeRole = useChangeRole(ws);
 	const remove = useRemoveMember(ws);
@@ -235,6 +237,15 @@ export function MembersSection({ ws, me, role }: SectionProps) {
 
 			<RoleLegend />
 
+			{role === "owner" && workspace.kind === "shared" && members.data ? (
+				<TransferOwnership
+					ws={ws}
+					workspaceName={workspace.name}
+					candidates={members.items.filter((m) => m.user_id !== me.id)}
+					hasMore={Boolean(members.hasNextPage)}
+				/>
+			) : null}
+
 			<ConfirmDialog
 				open={confirm.open}
 				onOpenChange={(open) => !open && confirm.close()}
@@ -260,6 +271,143 @@ export function MembersSection({ ws, me, role }: SectionProps) {
 	);
 }
 
+/**
+ * El owner cede el workspace a otro miembro y queda como admin. Solo en
+ * workspaces compartidos: el personal no se transfiere.
+ */
+function TransferOwnership({
+	ws,
+	workspaceName,
+	candidates,
+	hasMore,
+}: {
+	ws: string;
+	workspaceName: string;
+	candidates: Member[];
+	hasMore: boolean;
+}) {
+	const id = useId();
+	const transfer = useTransferOwnership(ws);
+	const confirm = useConfirm<Member>();
+	const [chosen, setChosen] = useState("");
+	const target = candidates.find((member) => member.user_id === chosen);
+
+	const run = () => {
+		const next = confirm.target;
+		if (!next) return;
+		transfer.mutate(next.user_id, {
+			onSuccess: () => {
+				confirm.close();
+				toast.success(
+					`${next.display_name} es ahora propietario. Tú quedas como admin.`,
+				);
+			},
+		});
+	};
+
+	return (
+		<section
+			aria-labelledby={`${id}-title`}
+			className="flex max-w-2xl flex-col gap-4 border-t border-rule pt-7"
+		>
+			<div className="flex flex-col gap-2">
+				<h3 id={`${id}-title`} className="display text-[30px] leading-none">
+					Transferir propiedad
+				</h3>
+				<p className="text-sm text-paper-2">
+					Otra persona pasa a ser propietaria de este workspace y tú quedas como
+					admin. Después podrás salir si quieres.
+				</p>
+			</div>
+			{candidates.length === 0 ? (
+				<p className="text-sm text-paper-3">
+					No hay a quién transferirlo: primero{" "}
+					<a
+						href={settingsRoutes.action(ws, "invitaciones", "invitar")}
+						className="font-semibold text-paper underline underline-offset-4"
+					>
+						invita a alguien
+					</a>
+					.
+				</p>
+			) : (
+				<div className="flex flex-wrap items-end gap-3">
+					<div className="flex w-full flex-col gap-2 sm:w-72">
+						<Label htmlFor={`${id}-member`}>Nuevo propietario</Label>
+						<Select value={chosen} onValueChange={setChosen}>
+							<SelectTrigger id={`${id}-member`} className="w-full">
+								<SelectValue placeholder="Elegir miembro" />
+							</SelectTrigger>
+							<SelectContent>
+								{candidates.map((member) => (
+									<SelectItem key={member.user_id} value={member.user_id}>
+										{member.display_name}
+										<span className="text-paper-3">
+											{roleName(member.role)}
+										</span>
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
+					<Button
+						variant="outline"
+						disabled={!target}
+						onClick={() => {
+							transfer.reset();
+							if (target) confirm.ask(target);
+						}}
+					>
+						Transferir propiedad
+					</Button>
+				</div>
+			)}
+			{hasMore ? (
+				<p className="text-xs text-paper-3">
+					Pulsa «Cargar más» en la tabla para ver al resto de miembros.
+				</p>
+			) : null}
+
+			<ConfirmDialog
+				open={confirm.open}
+				onOpenChange={(open) => !open && confirm.close()}
+				title="Transferir propiedad"
+				description={
+					confirm.target ? (
+						<div className="flex flex-col gap-3">
+							<p>
+								<strong className="text-paper">
+									{confirm.target.display_name}
+								</strong>{" "}
+								({confirm.target.email}) pasa a ser propietario de{" "}
+								<strong className="text-paper">{workspaceName}</strong>.
+							</p>
+							<ul className="flex list-disc flex-col gap-1 pl-4">
+								<li>Tú quedas como admin y sigues gestionando el equipo.</li>
+								<li>No podrás cambiar su rol ni quitarlo.</li>
+								<li>Solo esa persona podrá devolverte la propiedad.</li>
+							</ul>
+						</div>
+					) : null
+				}
+				confirmLabel="Transferir propiedad"
+				pendingLabel="Transfiriendo…"
+				pending={transfer.isPending}
+				onConfirm={run}
+				error={
+					<FormError
+						error={
+							transfer.error
+								? describeError(transfer.error, "settings.transfer")
+								: null
+						}
+					/>
+				}
+			/>
+		</section>
+	);
+}
+
 /** Qué puede hacer cada rol: la regla a la vista, no en un tooltip. */
 function RoleLegend() {
 	const roles: Role[] = ["owner", "admin", "editor", "viewer"];
@@ -280,7 +428,7 @@ function RoleLegend() {
 			</dl>
 			<p className="mt-3 text-xs text-paper-3">
 				Nadie da un rol por encima del suyo, y nadie quita ni cambia a un
-				propietario.
+				propietario. La propiedad solo se transfiere, y solo la transfiere él.
 			</p>
 		</details>
 	);

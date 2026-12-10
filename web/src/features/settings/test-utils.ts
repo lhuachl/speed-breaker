@@ -17,6 +17,7 @@ export function workspace(role: Workspace["role"]): Workspace {
 		name: "Estudio Ejemplo",
 		kind: "shared",
 		timezone: "America/La_Paz",
+		working_currencies: [],
 		role,
 		created_at: "2026-12-01T10:00:00Z",
 	};

@@ -43,11 +43,18 @@ Todos cuelgan de `/api/v1/workspaces/{workspace_id}` (ADR 0001). Leer exige `vie
 
 **Zona horaria (ADR 0012).** Cada workspace tiene una zona IANA (`timezone` en `GET /workspaces/{id}`). Al crearse toma la del usuario, y `admin` la cambia con `PATCH /workspaces/{id}` (`{"timezone": "America/La_Paz"}`). Los informes por días cortan los días a medianoche en esa zona y devuelven la zona usada en `timezone`: presupuestos, cashflow, economía de proyectos y resumen de horas. «Hoy» también es el día local del workspace.
 
+**Traspaso de propiedad.** `POST /workspaces/{id}/transfer-ownership` con `{"user_id": …}` (solo el owner, con sesión): ese miembro pasa a `owner` y el anterior a `admin`, que ya puede salir. Un workspace personal no se traspasa (409). Detalles en el [ADR 0016](docs/adr/0016-client-facing-queries-preferences-and-ownership.md).
+
+**Divisas de trabajo.** `GET /workspaces/{id}` devuelve `working_currencies` (en orden de preferencia) y `admin` las reemplaza con `PATCH /workspaces/{id}` (`{"working_currencies": ["BOB", "USD"]}`, hasta 20, globales o propias del workspace).
+
 | Recurso | Rutas |
 |---|---|
 | Proyectos | `GET, POST /projects` · `GET, PATCH, DELETE /projects/{id}` (borrar exige `admin`) |
 | Transacciones de un proyecto | `GET, POST /projects/{id}/transactions` · `DELETE /projects/{id}/transactions/{transaction_id}`. Vínculo por referencia a una transacción de Finance; una transacción pertenece a un solo proyecto (409) y una reversión no se vincula (422). |
 | Tareas | `GET, POST /projects/{id}/tasks` · `GET, PATCH, DELETE /tasks/{id}` · `GET /tasks/{id}/subtasks` |
+| Tareas del workspace | `GET /tasks` (todos los proyectos): `scope=today`, `status`, `project_status`, `project_id`, `assignee_id`, `due_after`, `due_before` (inclusivos, `YYYY-MM-DD` o `today`), `sort` (`-created_at`, `created_at`). `scope=today` es la agenda del día local del workspace: en curso, por hacer vencidas hasta hoy, y hechas que vencían o se cerraron hoy. |
+| Proyecto de varias transacciones | `POST /project-transactions/lookup` con `{"transaction_ids": [...]}` (hasta 200; basta `viewer`): `[{transaction_id, project_id}]` solo de las vinculadas |
+| Preferencias propias | `GET, PUT /me/preferences` (cualquier rol; no API keys): `{daily_capacity_hours: 1-16 o null, onboarding: {dismissed, completed_steps[]}}`. `PUT` reemplaza el objeto entero. |
 | Temporizador | `GET /time/timer` · `POST /time/timer/start` · `POST /time/timer/stop`. Un solo temporizador en marcha por usuario; las API keys no tienen temporizador. |
 | Entradas de tiempo | `GET, POST /time/entries` · `GET, PATCH, DELETE /time/entries/{id}`. Cada miembro ve las suyas; `admin`, las de todos. |
 | Resumen de horas | `GET /time/summary?from=&to=`: horas por proyecto y por día local del workspace |
@@ -72,6 +79,7 @@ Bajo `/api/v1/workspaces/{workspace_id}/finance` (lectura: viewer; escritura: ed
 | Transferencias y cambios | `POST /transfers` (misma divisa), `POST /exchanges` (con `fx_rate`) |
 | Presupuestos | `GET/POST /budgets`, `GET/PATCH/DELETE /budgets/{id}`, `GET /budgets/{id}/status` (periodo en días locales del workspace) |
 | Informes | `GET /cashflow?from=&to=` (instantes RFC 3339 o días `YYYY-MM-DD` locales; un día en `to` se incluye entero), `GET /net-worth` (`?target=` convierte solo con tipos registrados) |
+| Serie mensual | `GET /cashflow/monthly?from=YYYY-MM&to=YYYY-MM` (hasta 24 meses, meses locales del workspace): `months[]` con una línea por divisa (`income`, `expense`, `net`), todos los meses del rango, y `totals` de la serie |
 
 ## Stack
 

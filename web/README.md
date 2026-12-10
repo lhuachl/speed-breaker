@@ -139,7 +139,8 @@ export function useAccounts(ws: string) {
 - Claves: todo lo de un workspace empieza por `qk.area(ws, "<área>")` (`["ws", ws, área, …]`), así se invalida por área. Las claves compartidas están en `lib/query.ts`; las propias, en `features/<área>/keys.ts`.
 - Operaciones que mueven dinero: cabecera `Idempotency-Key` con `idempotencyKey()` (ADR 0009), generada una vez por intento del usuario, no por reintento.
 - Un 401 tras el refresco del BFF lleva solo a `/entrar?next=…` (lo hace el `QueryClient`).
-- Hooks ya disponibles en `src/hooks/`: `useWorkspaces`, `useWorkspace(ws)` (zona y rol), `useMe`, `useProjects(ws, status?)`, `useCreateProject`, `useTask`, `useUpdateTask`, `useCurrencies` (`byCode` con la escala), `useTimer`, `useStartTimer`, `useStopTimer`, `useElapsedSeconds`, `useMounted`, `useNow`.
+- Hooks ya disponibles en `src/hooks/`: `useWorkspaces`, `useWorkspace(ws)` (zona, rol y divisas de trabajo), `useMe`, `useProjects(ws, status?)`, `useCreateProject`, `useTask`, `useUpdateTask`, `useCurrencies` (`byCode` con la escala; las de trabajo primero), `usePreferences` y `useUpdatePreferences`, `useTimer`, `useStartTimer`, `useStopTimer`, `useElapsedSeconds`, `useMounted`, `useNow`.
+- Lo que deba acompañar al usuario entre dispositivos va a la API (`/me/preferences`), no a `localStorage`; este queda para comodidades del navegador (una pestaña recordada, la divisa del patrimonio).
 
 ### Temporizador
 

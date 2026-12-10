@@ -221,8 +221,9 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Cambia el nombre y/o la zona horaria de un workspace. Requiere rol admin o
-         *     superior. La zona horaria decide cómo se cortan los días de los informes.
+         * Cambia el nombre, la zona horaria y/o las divisas de trabajo de un
+         *     workspace. Requiere rol admin o superior. La zona horaria decide cómo se
+         *     cortan los días de los informes.
          */
         patch: operations["update_workspace"];
         trace?: never;
@@ -410,6 +411,26 @@ export interface paths {
          *     que se devuelve en `timezone`.
          */
         get: operations["cashflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/finance/cashflow/monthly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ingresos, gastos y neto por divisa y mes local, de `from` a `to` incluidos.
+         *     Devuelve todos los meses del rango y los totales de la serie.
+         */
+        get: operations["cashflow_monthly"];
         put?: never;
         post?: never;
         delete?: never;
@@ -670,6 +691,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preferencias propias en este workspace (capacidad diaria y guía de inicio).
+         *     Cualquier rol; las API keys no tienen preferencias (403).
+         */
+        get: operations["get_preferences"];
+        /** Reemplaza las preferencias propias en este workspace. Cualquier rol. */
+        put: operations["put_preferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/members": {
         parameters: {
             query?: never;
@@ -823,6 +865,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/project-transactions/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A qué proyecto pertenece cada una de las transacciones dadas (hasta 200). Es
+         *     un `POST` para que la lista vaya en el cuerpo, pero solo lee: basta `viewer`.
+         */
+        post: operations["lookup_project_transactions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/projects": {
         parameters: {
             query?: never;
@@ -942,6 +1004,26 @@ export interface paths {
          *     texto original, con acentos, y marca los términos con `<b>`.
          */
         get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tareas de todos los proyectos del workspace, por fecha de creación. Los
+         *     filtros se combinan; `today` es el día local del workspace (ADR 0012).
+         */
+        get: operations["list_workspace_tasks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1097,6 +1179,26 @@ export interface paths {
         put?: never;
         /** Para el temporizador del usuario en este workspace; 404 si no hay ninguno aquí. */
         post: operations["stop_timer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/transfer-ownership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Traspasa la propiedad: `user_id` pasa a `owner` y quien llama, a `admin`.
+         *     Solo el owner, con su sesión. Los workspaces personales no se traspasan.
+         */
+        post: operations["transfer_ownership"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1432,6 +1534,38 @@ export interface components {
             income: string;
             /** @description Ingresos menos gastos. */
             net: string;
+        };
+        /** @description Flujo de caja de un mes local. */
+        CashflowMonth: {
+            /** @description Una línea por divisa con movimientos ese mes; vacía si no hubo. */
+            currencies: components["schemas"]["CashflowLine"][];
+            /**
+             * @description Mes `YYYY-MM` en la zona del workspace.
+             * @example 2026-01
+             */
+            month: string;
+        };
+        /** @description Serie mensual del flujo de caja, con el mismo criterio que [`CashflowView`]. */
+        CashflowMonthlyView: {
+            /**
+             * @description Primer mes de la serie.
+             * @example 2026-01
+             */
+            from: string;
+            /** @description Todos los meses del rango, en orden, también los que no tienen movimientos. */
+            months: components["schemas"]["CashflowMonth"][];
+            /**
+             * @description Zona horaria IANA del workspace con la que se cortaron los meses.
+             * @example America/La_Paz
+             */
+            timezone: string;
+            /**
+             * @description Último mes de la serie (incluido).
+             * @example 2026-12
+             */
+            to: string;
+            /** @description Totales de toda la serie, una línea por divisa con movimientos. */
+            totals: components["schemas"]["CashflowLine"][];
         };
         /** @description Flujo de caja por divisa. Transferencias, cambios y saldos iniciales no cuentan. */
         CashflowView: {
@@ -1890,6 +2024,22 @@ export interface components {
             email: string;
             password: string;
         };
+        /** @description Transacciones cuyo proyecto se quiere saber. */
+        LookupProjectTransactions: {
+            /** @description Hasta 200 identificadores de transacción. */
+            transaction_ids: string[];
+        };
+        /** @description Preferencias de un miembro en un workspace. `PUT` las reemplaza enteras. */
+        MemberPreferences: {
+            /**
+             * Format: int32
+             * @description Horas disponibles al día (1 a 16); `null` si no las ha elegido, y
+             *     entonces el cliente usa 8.
+             */
+            daily_capacity_hours: number | null;
+            /** @description Guía de inicio. */
+            onboarding: components["schemas"]["OnboardingPreferences"];
+        };
         /** @description Miembro de un workspace. */
         MemberView: {
             /** @description Nombre visible. */
@@ -2103,6 +2253,18 @@ export interface components {
              */
             to_account_id: string;
         };
+        /** @description Progreso de la guía de inicio de un miembro. */
+        OnboardingPreferences: {
+            /** @description Pasos que dio por hechos, sin repetidos. */
+            completed_steps: components["schemas"]["OnboardingStep"][];
+            /** @description `true` si cerró o terminó la guía. */
+            dismissed: boolean;
+        };
+        /**
+         * @description Pasos de la guía de inicio que un miembro puede dar por hechos.
+         * @enum {string}
+         */
+        OnboardingStep: "timezone" | "currencies" | "project" | "timer" | "account";
         /** @description Página de un workspace. */
         PageView: {
             /**
@@ -2719,6 +2881,11 @@ export interface components {
                  * @example America/La_Paz
                  */
                 timezone: string;
+                /**
+                 * @description Divisas de trabajo del workspace, en el orden en que se eligieron: las
+                 *     que los clientes ofrecen primero. Vacía si no se han elegido.
+                 */
+                working_currencies: string[];
             }[];
             /** @description Cursor para pedir la página siguiente, o `null` si no hay más. */
             next_cursor?: string | null;
@@ -3147,6 +3314,19 @@ export interface components {
          * @enum {string}
          */
         TransactionKind: "income" | "expense" | "transfer" | "exchange" | "reversal" | "opening";
+        /** @description Proyecto al que está vinculada una transacción. */
+        TransactionProject: {
+            /**
+             * Format: uuid
+             * @description Su proyecto.
+             */
+            project_id: string;
+            /**
+             * Format: uuid
+             * @description Transacción vinculada.
+             */
+            transaction_id: string;
+        };
         /**
          * @description Estado de una transacción.
          * @enum {string}
@@ -3227,6 +3407,14 @@ export interface components {
              * @description Última modificación de metadatos.
              */
             updated_at: string;
+        };
+        /** @description Traspaso de la propiedad de un workspace. */
+        TransferOwnershipRequest: {
+            /**
+             * Format: uuid
+             * @description Miembro del workspace que pasará a ser owner.
+             */
+            user_id: string;
         };
         /**
          * @description Cambios parciales de una entrada. Un campo ausente no cambia; `null` lo borra.
@@ -3346,6 +3534,11 @@ export interface components {
              *     informes del workspace.
              */
             timezone?: string | null;
+            /**
+             * @description Divisas de trabajo, en orden de preferencia (hasta 20); reemplaza la
+             *     lista. Deben ser globales o propias de este workspace.
+             */
+            working_currencies?: string[] | null;
         };
         /** @description Perfil público de un usuario. */
         UserView: {
@@ -3403,6 +3596,11 @@ export interface components {
              * @example America/La_Paz
              */
             timezone: string;
+            /**
+             * @description Divisas de trabajo del workspace, en el orden en que se eligieron: las
+             *     que los clientes ofrecen primero. Vacía si no se han elegido.
+             */
+            working_currencies: string[];
         };
     };
     responses: never;
@@ -3996,7 +4194,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Invalid name or unknown IANA time zone */
+            /** @description Invalid name, unknown IANA time zone or unknown currency */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4825,6 +5023,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CashflowView"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cashflow_monthly: {
+        parameters: {
+            query: {
+                /**
+                 * @description Primer mes (`YYYY-MM`, en la zona horaria del workspace).
+                 * @example 2026-01
+                 */
+                from: string;
+                /**
+                 * @description Último mes, incluido. El rango es de 24 meses como máximo.
+                 * @example 2026-12
+                 */
+                to: string;
+            };
+            header?: never;
+            path: {
+                /** @description Workspace identifier */
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashflowMonthlyView"];
                 };
             };
             401: {
@@ -6008,6 +6257,96 @@ export interface operations {
             };
         };
     };
+    get_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace identifier */
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberPreferences"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace identifier */
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberPreferences"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberPreferences"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_members: {
         parameters: {
             query?: {
@@ -6661,6 +7000,51 @@ export interface operations {
             };
         };
     };
+    lookup_project_transactions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace identifier */
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookupProjectTransactions"];
+            };
+        };
+        responses: {
+            /** @description Only the linked transactions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionProject"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_projects: {
         parameters: {
             query?: {
@@ -7199,6 +7583,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchResults"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_workspace_tasks: {
+        parameters: {
+            query?: {
+                /**
+                 * @description `today`: solo la agenda del día local del workspace (en curso, por hacer
+                 *     vencidas hasta hoy y hechas que vencían o se cerraron hoy).
+                 */
+                scope?: "today";
+                /** @description Solo tareas en este estado. */
+                status?: components["schemas"]["TaskStatus"];
+                /** @description Solo tareas de proyectos en este estado. */
+                project_status?: components["schemas"]["ProjectStatus"];
+                /** @description Solo tareas de este proyecto. */
+                project_id?: string;
+                /** @description Solo tareas de este responsable. */
+                assignee_id?: string;
+                /**
+                 * @description Fecha límite en este día o posterior: `YYYY-MM-DD` o `today`.
+                 * @example 2026-12-01
+                 */
+                due_after?: string;
+                /**
+                 * @description Fecha límite en este día o anterior: `YYYY-MM-DD` o `today`.
+                 * @example today
+                 */
+                due_before?: string;
+                /** @description `-created_at` (por defecto, más recientes primero) o `created_at`. */
+                sort?: string;
+                /** @description Número máximo de elementos por página (1 a 100, 25 por defecto). */
+                limit?: number;
+                /** @description Cursor opaco devuelto como `next_cursor` por la página anterior. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Workspace identifier */
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_TaskView"];
                 };
             };
             401: {
@@ -7893,6 +8347,66 @@ export interface operations {
                 };
                 content?: never;
             };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    transfer_ownership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace identifier */
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferOwnershipRequest"];
+            };
+        };
+        responses: {
+            /** @description The workspace as seen by the former owner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceView"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not the owner, or an API key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Personal workspaces cannot be transferred */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The target is not another member of the workspace */
             422: {
                 headers: {
                     [name: string]: unknown;

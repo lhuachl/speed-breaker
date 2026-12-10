@@ -1,10 +1,16 @@
 import { type SubmitEvent, useId, useState } from "react";
 import { toast } from "sonner";
 import { TimeZoneField } from "@/components/forms/TimeZoneField";
+import { ErrorNotice } from "@/components/states/ErrorNotice";
 import { FieldMessage, FormError } from "@/components/states/FormError";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { CurrencyPicker } from "@/features/onboarding/steps/CurrenciesStep";
+import { currencyName } from "@/features/onboarding/steps/types";
+import { useCurrencies } from "@/hooks/use-currencies";
+import type { Workspace } from "@/hooks/use-workspaces";
 import { type DescribedError, describeError } from "@/lib/errors";
 import { formatDay, ReadOnlyNotice, SectionHeader } from "../components";
 import { useUpdateWorkspace } from "../hooks";
@@ -22,7 +28,10 @@ const ZONE_EFFECTS = [
 	"La rentabilidad de cada proyecto por periodo.",
 ];
 
-/** Nombre y zona horaria del workspace. Solo admins y propietarios los cambian. */
+/**
+ * Nombre, zona horaria y divisas de trabajo del workspace. Solo admins y
+ * propietarios los cambian.
+ */
 export function WorkspaceSection({ ws, workspace, role }: SectionProps) {
 	const id = useId();
 	const editable = canAdminister(role);
@@ -75,8 +84,8 @@ export function WorkspaceSection({ ws, workspace, role }: SectionProps) {
 
 			{!editable ? (
 				<ReadOnlyNotice role={role}>
-					Puedes ver el nombre y la zona horaria. Solo los admins y el
-					propietario los cambian.
+					Puedes ver el nombre, la zona horaria y las divisas de trabajo. Solo
+					los admins y el propietario los cambian.
 				</ReadOnlyNotice>
 			) : null}
 
@@ -200,6 +209,116 @@ export function WorkspaceSection({ ws, workspace, role }: SectionProps) {
 					)}
 				</aside>
 			</div>
+
+			<WorkingCurrencies ws={ws} workspace={workspace} editable={editable} />
+		</section>
+	);
+}
+
+/** Las divisas que todo el equipo ve primero al poner tarifas y abrir cuentas. */
+function WorkingCurrencies({
+	ws,
+	workspace,
+	editable,
+}: {
+	ws: string;
+	workspace: Workspace;
+	editable: boolean;
+}) {
+	const currencies = useCurrencies(ws);
+	const update = useUpdateWorkspace(ws);
+	const saved = workspace.working_currencies;
+	const [draft, setDraft] = useState<string[] | null>(null);
+	const selected = draft ?? saved;
+	const dirty = draft !== null && draft.join() !== saved.join();
+
+	const save = () =>
+		update.mutate(
+			{ working_currencies: selected },
+			{
+				onSuccess: () => {
+					setDraft(null);
+					toast.success("Divisas de trabajo guardadas.");
+				},
+			},
+		);
+
+	return (
+		<section
+			aria-labelledby="currencies-title"
+			className="flex flex-col gap-4 border-t border-rule pt-7"
+		>
+			<div className="flex flex-col gap-2">
+				<h3 id="currencies-title" className="display text-[30px] leading-none">
+					Divisas de trabajo
+				</h3>
+				<p className="max-w-[64ch] text-sm text-paper-2">
+					Las que el equipo ve primero al poner tarifas y abrir cuentas. No
+					limitan qué divisa se puede usar, y nunca se suman entre sí.
+				</p>
+			</div>
+
+			{!editable ? (
+				saved.length > 0 ? (
+					<ul className="flex flex-col text-sm">
+						{saved.map((code) => (
+							<li
+								key={code}
+								className="flex max-w-md gap-3 border-b border-rule-soft py-2 last:border-b-0"
+							>
+								<span className="font-bold tracking-wide text-paper">
+									{code}
+								</span>
+								<span className="text-paper-3">
+									{currencyName(code, currencies.byCode.get(code)?.name ?? "")}
+								</span>
+							</li>
+						))}
+					</ul>
+				) : (
+					<p className="text-sm text-paper-3">Aún no se han elegido.</p>
+				)
+			) : currencies.error ? (
+				<ErrorNotice
+					error={currencies.error}
+					onRetry={() => currencies.refetch()}
+				/>
+			) : currencies.isLoading ? (
+				<div className="flex gap-2" role="status" aria-label="Cargando divisas">
+					<Skeleton className="h-11 w-44" />
+					<Skeleton className="h-11 w-44" />
+				</div>
+			) : (
+				<>
+					<CurrencyPicker
+						currencies={currencies.data ?? []}
+						selected={selected}
+						onChange={setDraft}
+					/>
+					<p className="text-xs text-paper-3" aria-live="polite">
+						{selected.length > 0
+							? `Se ofrecen en este orden: ${selected.join(", ")}.`
+							: "Sin divisas de trabajo, las listas salen por código."}
+					</p>
+					<FormError
+						error={
+							update.error
+								? describeError(update.error, "settings.workspace")
+								: null
+						}
+					/>
+					<div className="flex flex-wrap gap-3">
+						<Button onClick={save} disabled={!dirty || update.isPending}>
+							{update.isPending ? "Guardando…" : "Guardar divisas"}
+						</Button>
+						{dirty && !update.isPending ? (
+							<Button variant="ghost" onClick={() => setDraft(null)}>
+								Descartar cambios
+							</Button>
+						) : null}
+					</div>
+				</>
+			)}
 		</section>
 	);
 }

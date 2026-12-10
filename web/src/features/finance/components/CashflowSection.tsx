@@ -4,15 +4,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { signOf } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { useCashflow, useMonthlyCashflow } from "../hooks";
+import { useMonthlyCashflow } from "../hooks";
 import { lastMonths } from "../period";
 import { CashflowChart } from "./CashflowChart";
 import { useMoney } from "./money";
 
 /**
- * Flujo de caja de los últimos 12 meses en días locales del workspace: un
- * total del periodo (una petición) y una petición por mes para el gráfico.
- * Una pestaña por divisa: nunca se mezclan.
+ * Flujo de caja de los últimos 12 meses en meses locales del workspace: una
+ * petición trae los totales del periodo y cada mes. Una pestaña por divisa:
+ * nunca se mezclan.
  */
 export function CashflowSection({
 	ws,
@@ -25,19 +25,18 @@ export function CashflowSection({
 }) {
 	const id = useId();
 	const months = useMemo(() => lastMonths(today), [today]);
-	const first = months[0]?.from ?? today;
-	const total = useCashflow(ws, first, today);
-	const monthly = useMonthlyCashflow(ws, months);
+	const series = useMonthlyCashflow(
+		ws,
+		months[0]?.key ?? "",
+		months.at(-1)?.key ?? "",
+	);
 	const { format } = useMoney(ws);
-	const lines = total.data?.currencies ?? [];
+	const lines = series.data?.totals ?? [];
 	const [chosen, setChosen] = useState<string | null>(null);
 	const currency =
 		chosen && lines.some((l) => l.currency === chosen)
 			? chosen
 			: (lines[0]?.currency ?? "");
-
-	const loadingMonths = monthly.some((q) => q.isLoading);
-	const monthError = monthly.find((q) => q.error)?.error;
 
 	return (
 		<section aria-labelledby={`${id}-title`} className="flex flex-col gap-4">
@@ -54,13 +53,13 @@ export function CashflowSection({
 				</p>
 			</div>
 
-			{total.isLoading ? (
+			{series.isLoading ? (
 				<Skeleton className="h-[300px] w-full" />
-			) : total.error ? (
+			) : series.error ? (
 				<ErrorNotice
-					error={total.error}
+					error={series.error}
 					scope="finance.read"
-					onRetry={() => total.refetch()}
+					onRetry={() => series.refetch()}
 				/>
 			) : lines.length === 0 ? (
 				<p className="max-w-[60ch] text-paper-3">
@@ -109,32 +108,21 @@ export function CashflowSection({
 									</dd>
 								</div>
 							</dl>
-							{loadingMonths ? (
-								<Skeleton className="h-[260px] w-full" />
-							) : monthError ? (
-								<ErrorNotice
-									error={monthError}
-									onRetry={() => {
-										for (const q of monthly) if (q.error) void q.refetch();
-									}}
-								/>
-							) : (
-								<CashflowChart
-									currency={line.currency}
-									format={(amount, sign) => format(amount, line.currency, sign)}
-									months={months.map((m, index) => {
-										const found = monthly[index]?.data?.currencies.find(
-											(c) => c.currency === line.currency,
-										);
-										return {
-											key: m.key,
-											income: found?.income ?? "0",
-											expense: found?.expense ?? "0",
-											net: found?.net ?? "0",
-										};
-									})}
-								/>
-							)}
+							<CashflowChart
+								currency={line.currency}
+								format={(amount, sign) => format(amount, line.currency, sign)}
+								months={(series.data?.months ?? []).map((month) => {
+									const found = month.currencies.find(
+										(c) => c.currency === line.currency,
+									);
+									return {
+										key: month.month,
+										income: found?.income ?? "0",
+										expense: found?.expense ?? "0",
+										net: found?.net ?? "0",
+									};
+								})}
+							/>
 						</TabsContent>
 					))}
 				</Tabs>

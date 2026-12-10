@@ -4,7 +4,7 @@
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -255,6 +255,51 @@ impl TaskSort {
             )),
         }
     }
+}
+
+/// Límite de fecha del listado de tareas del workspace: un día ISO 8601 o
+/// `today`, el día local del workspace (ADR 0012).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DayBound {
+    /// El día local del workspace en el momento de la petición.
+    Today,
+    /// Un día concreto.
+    Date(NaiveDate),
+}
+
+impl DayBound {
+    /// `None` si no es `today` ni una fecha `YYYY-MM-DD`.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "today" => Some(Self::Today),
+            _ => raw.parse().ok().map(Self::Date),
+        }
+    }
+
+    /// Día que representa, sabiendo cuál es hoy.
+    pub fn resolve(self, today: NaiveDate) -> NaiveDate {
+        match self {
+            Self::Today => today,
+            Self::Date(day) => day,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for DayBound {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse(&raw).ok_or_else(|| de::Error::custom("expected `today` or a YYYY-MM-DD date"))
+    }
+}
+
+/// Selecciones predefinidas del listado de tareas del workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskAgenda {
+    /// La agenda del día local del workspace: tareas en curso, tareas por hacer
+    /// que vencen hoy o antes, y tareas hechas que vencían hoy o se cerraron
+    /// hoy. Nunca las canceladas.
+    Today,
 }
 
 /// Cursor opaco de los listados ordenados por `(position, id)`. El cursor común

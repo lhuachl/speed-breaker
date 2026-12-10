@@ -1,17 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { island } from "@/components/shell/Providers";
 import { ErrorNotice } from "@/components/states/ErrorNotice";
 import { WorkspaceMissing } from "@/components/states/WorkspaceMissing";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMounted, useNow } from "@/hooks/use-mounted";
+import { usePreferences, useUpdatePreferences } from "@/hooks/use-preferences";
 import { type Project, useProjects } from "@/hooks/use-projects";
 import { useTimer } from "@/hooks/use-timer";
-import { canWrite, useMe, useWorkspace } from "@/hooks/use-workspaces";
-import {
-	DEFAULT_CAPACITY_HOURS,
-	readCapacity,
-	writeCapacity,
-} from "@/lib/capacity";
+import { canWrite, useWorkspace } from "@/hooks/use-workspaces";
+import { DEFAULT_CAPACITY_HOURS } from "@/lib/capacity";
 import { runningSecondsWithin, todayIn, weekOf } from "@/lib/time";
 import { CapacityBar } from "./CapacityBar";
 import { FirstProject } from "./FirstProject";
@@ -35,7 +32,6 @@ export function HoyScreen({ ws }: { ws: string }) {
 		error: workspaceError,
 		refetch,
 	} = useWorkspace(ws);
-	const me = useMe();
 	const timeZone = workspace?.timezone ?? "UTC";
 	const today = mounted && workspace ? todayIn(timeZone, now) : null;
 	const week = today ? weekOf(today) : null;
@@ -55,16 +51,17 @@ export function HoyScreen({ ws }: { ws: string }) {
 	const todaySummary = useTimeSummary(ws, today, today);
 	const weekSummary = useTimeSummary(ws, week?.from ?? null, week?.to ?? null);
 	const entries = useDayEntries(ws, today);
-	const todayTasks = useTodayTasks(ws, active, today, timeZone);
+	const todayTasks = useTodayTasks(ws, active, today);
 
-	const [capacity, setCapacity] = useState(DEFAULT_CAPACITY_HOURS);
-	useEffect(() => {
-		if (me.data?.id) setCapacity(readCapacity(me.data.id));
-	}, [me.data?.id]);
-	const changeCapacity = (hours: number) => {
-		setCapacity(hours);
-		if (me.data?.id) writeCapacity(me.data.id, hours);
-	};
+	const preferences = usePreferences(ws);
+	const updatePreferences = useUpdatePreferences(ws);
+	const capacity =
+		preferences.data?.daily_capacity_hours ?? DEFAULT_CAPACITY_HOURS;
+	const changeCapacity = (hours: number) =>
+		void updatePreferences((current) => ({
+			...current,
+			daily_capacity_hours: hours,
+		}));
 
 	if (notFound) return <WorkspaceMissing />;
 	if (workspaceError) {
