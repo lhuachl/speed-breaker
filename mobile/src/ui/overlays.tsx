@@ -162,7 +162,7 @@ export function SnackbarProvider({ children }: { children: ReactNode }) {
 					accessibilityRole="alert"
 					accessibilityLiveRegion="polite"
 					onPress={() => setMessage(null)}
-					style={[styles.snack, { bottom: insets.bottom + 152 }]}
+					style={[styles.snack, { bottom: insets.bottom + 132 }]}
 				>
 					<Txt style={styles.snackText}>{message}</Txt>
 				</Pressable>

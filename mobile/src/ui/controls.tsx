@@ -60,7 +60,10 @@ export function Button({
 			style={[styles.button, look.box, off && styles.off, style]}
 		>
 			{icon}
-			<Text style={[styles.buttonText, { color: look.text }]}>
+			<Text
+				maxFontSizeMultiplier={1.6}
+				style={[styles.buttonText, { color: look.text }]}
+			>
 				{busy ? `${label}…` : label}
 			</Text>
 		</Pressable>

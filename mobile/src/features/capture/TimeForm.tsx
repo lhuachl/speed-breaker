@@ -4,7 +4,7 @@ import { useState } from "react";
 import { StyleSheet, Switch, View } from "react-native";
 import { type Schema, unwrap } from "@/api/client";
 import { describeError } from "@/api/errors";
-import { clockTime, intervalFrom, localDate } from "@/lib/time";
+import { clockTime, formatDuration, intervalFrom, localDate } from "@/lib/time";
 import { useAuth } from "@/state/auth";
 import { qk } from "@/state/query";
 import { useWorkspace } from "@/state/workspace";
@@ -43,7 +43,7 @@ export function TimeForm() {
 	const minutes = Math.round(
 		(stoppedAt.getTime() - startedAt.getTime()) / 60_000,
 	);
-	const duration = `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+	const duration = formatDuration(minutes * 60);
 
 	const mutation = useMutation({
 		mutationFn: (body: Schema<"CreateEntry">) =>

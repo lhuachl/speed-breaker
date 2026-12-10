@@ -176,3 +176,12 @@ export function deviceTimeZone(): string {
 		return "UTC";
 	}
 }
+
+/** `2700` → "45 min"; `3600` → "1 h"; `5400` → "1 h 30 min". */
+export function formatDuration(totalSeconds: number): string {
+	const minutes = Math.max(0, Math.floor(totalSeconds / 60));
+	const h = Math.floor(minutes / 60);
+	const m = minutes % 60;
+	if (h === 0) return `${m} min`;
+	return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}

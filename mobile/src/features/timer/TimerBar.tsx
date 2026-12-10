@@ -99,7 +99,12 @@ export function TimerBar() {
 		return (
 			<View style={styles.running} testID="timer-running">
 				<Bands printKey={timer.printKey} />
-				<Txt variant="strong" numberOfLines={2} style={styles.what}>
+				<Txt
+					variant="strong"
+					numberOfLines={2}
+					maxFontSizeMultiplier={1.3}
+					style={styles.what}
+				>
 					{what}
 				</Txt>
 				<Txt
