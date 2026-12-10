@@ -25,7 +25,7 @@ use crate::modules::finance::application::{
 use crate::modules::finance::http as finance;
 use crate::modules::identity::application::{
     ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberView, TokenPair, UserView,
-    WorkspaceView,
+    VerificationSent, WorkspaceView,
 };
 use crate::modules::identity::domain::Role;
 use crate::modules::identity::http as identity;
@@ -56,6 +56,8 @@ use crate::modules::time_tracking::http as time;
     ),
     paths(
         identity::register,
+        identity::verify_email,
+        identity::resend_verification,
         identity::login,
         identity::refresh,
         identity::logout,
@@ -147,6 +149,9 @@ use crate::modules::time_tracking::http as time;
     ),
     components(schemas(
         identity::RegisterRequest,
+        identity::VerifyEmailRequest,
+        identity::ResendVerificationRequest,
+        VerificationSent,
         identity::LoginRequest,
         identity::RefreshRequest,
         identity::UpdateMeRequest,

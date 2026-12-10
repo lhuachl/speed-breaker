@@ -4,9 +4,11 @@
 //! memoria es suficiente: no hace falta estado compartido entre procesos. Si algún
 //! día hay varias instancias, este módulo debe pasar a PostgreSQL.
 //!
-//! Dos políticas:
-//! - **Por IP** en registro, login, refresh y aceptación de invitaciones: frena
-//!   el abuso desde un mismo origen.
+//! Tres políticas:
+//! - **Por IP** en registro, verificación y reenvío, login, refresh y aceptación
+//!   de invitaciones: frena el abuso desde un mismo origen.
+//! - **Por email** en registro y reenvío (mismo cupo y ventana que el de login,
+//!   contado aparte): nadie llena de correos el buzón de otro.
 //! - **Por email** en login: frena el credential stuffing aunque el atacante
 //!   reparta los intentos entre muchas IP.
 
@@ -122,6 +124,7 @@ impl FixedWindowLimiter {
 pub struct RateLimits {
     auth_ip: FixedWindowLimiter,
     login_email: FixedWindowLimiter,
+    mail_email: FixedWindowLimiter,
     trust_forwarded_for: bool,
 }
 
@@ -131,6 +134,10 @@ impl RateLimits {
         Self {
             auth_ip: FixedWindowLimiter::new(config.auth_per_minute, AUTH_IP_WINDOW),
             login_email: FixedWindowLimiter::new(
+                config.login_attempts_per_email,
+                LOGIN_EMAIL_WINDOW,
+            ),
+            mail_email: FixedWindowLimiter::new(
                 config.login_attempts_per_email,
                 LOGIN_EMAIL_WINDOW,
             ),
@@ -148,6 +155,12 @@ impl RateLimits {
     pub fn check_auth_ip(&self, ip: Option<IpAddr>) -> Result<(), AppError> {
         let key = ip.map_or_else(|| "unknown".to_owned(), |ip| ip.to_string());
         into_result(self.auth_ip.check(&key))
+    }
+
+    /// Límite de registros y reenvíos por email. Se cuenta por el email recibido,
+    /// exista o no, así que un 429 no revela nada.
+    pub fn check_mail_email(&self, email: &str) -> Result<(), AppError> {
+        into_result(self.mail_email.check(&email.trim().to_lowercase()))
     }
 
     /// Límite de intentos de login por email (normalizado en minúsculas).

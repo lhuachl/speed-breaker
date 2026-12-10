@@ -13,6 +13,7 @@ use crate::shared::errors::AppError;
 const REFRESH_PREFIX: &str = "sbr_";
 const API_KEY_PREFIX: &str = "sbk_";
 const INVITATION_PREFIX: &str = "sbi_";
+const VERIFICATION_PREFIX: &str = "sbv_";
 /// Longitud fija del identificador público de una API key (hex).
 const API_KEY_LOOKUP_LEN: usize = 16;
 
@@ -59,6 +60,11 @@ pub fn new_refresh_token() -> String {
 
 pub fn new_invitation_token() -> String {
     format!("{INVITATION_PREFIX}{}", random_b64::<32>())
+}
+
+/// Token de verificación de email: prefijo legible más 32 bytes aleatorios.
+pub fn new_verification_token() -> String {
+    format!("{VERIFICATION_PREFIX}{}", random_b64::<32>())
 }
 
 /// SHA-256 en base64url. Los tokens tienen alta entropía, así que un hash rápido basta.

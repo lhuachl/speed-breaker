@@ -51,7 +51,9 @@ pub async fn run(config: Config) -> Result<(), BootError> {
     jobs::schedule_once(&pool, pages_jobs::CLEANUP_LINKS, Utc::now()).await?;
     let mailer = Mailer::from_config(config.mail.as_ref())?;
     if !mailer.is_enabled() {
-        tracing::warn!("outgoing mail is not configured; invitations are disabled");
+        tracing::warn!(
+            "outgoing mail is not configured; registration and invitations are disabled"
+        );
     }
     // Entidades enlazables desde páginas: `page` y los adaptadores de la capa
     // de integración (proyectos, tareas, transacciones y cuentas).
@@ -65,6 +67,21 @@ pub async fn run(config: Config) -> Result<(), BootError> {
         .register(
             identity_jobs::SEND_INVITATION,
             identity_jobs::send_invitation_handler(mailer.clone(), config.app_base_url.clone()),
+        )
+        .register(
+            identity_jobs::SEND_VERIFICATION,
+            identity_jobs::send_verification_handler(mailer.clone(), config.app_base_url.clone()),
+        )
+        .register(
+            identity_jobs::RESEND_VERIFICATION,
+            identity_jobs::resend_verification_handler(mailer.clone(), config.app_base_url.clone()),
+        )
+        .register(
+            identity_jobs::SEND_REGISTRATION_NOTICE,
+            identity_jobs::send_registration_notice_handler(
+                mailer.clone(),
+                config.app_base_url.clone(),
+            ),
         )
         .register(
             pages_jobs::CLEANUP_LINKS,

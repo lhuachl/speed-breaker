@@ -155,7 +155,7 @@ async fn a_rate_limited_request_never_reaches_the_handler(db: PgPool) {
             .post("/api/v1/auth/register", body("first@example.com"))
             .await
             .0,
-        StatusCode::CREATED
+        StatusCode::ACCEPTED
     );
     assert_eq!(
         client
