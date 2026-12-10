@@ -76,7 +76,6 @@ export function LedgerView({
 	const ledger = useLedger(ws, filter, timeZone);
 	const accounts = useAccounts(ws, true);
 	const categories = useCategories(ws);
-	const links = useProjectLinks(ws);
 
 	const accountMap = useMemo(
 		() => new Map((accounts.data ?? []).map((a) => [a.id, a])),
@@ -86,12 +85,16 @@ export function LedgerView({
 		() => new Map((categories.data ?? []).map((c) => [c.id, c])),
 		[categories.data],
 	);
-	const projectMap = useMemo(
-		() => new Map<string, Project>(links.projects.map((p) => [p.id, p])),
-		[links.projects],
+	const transactions = (ledger.data?.pages ?? []).flatMap((page) => page.data);
+	// La ficha abierta puede ser de una transacción fuera de las páginas cargadas.
+	const links = useProjectLinks(ws, [
+		...transactions.map((tx) => tx.id),
+		...(params.tx ? [params.tx] : []),
+	]);
+	const projectMap = new Map<string, Project>(
+		links.projects.map((p) => [p.id, p]),
 	);
 	const projectOf = links.data ?? new Map<string, string>();
-	const transactions = (ledger.data?.pages ?? []).flatMap((page) => page.data);
 	const activeFilters = FILTER_KEYS.filter(
 		(key) => params[key] && !(accountId && key === "account"),
 	);

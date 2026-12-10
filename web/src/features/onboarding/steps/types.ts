@@ -1,14 +1,14 @@
+import type { OnboardingStep } from "@/hooks/use-preferences";
 import type { Project } from "@/hooks/use-projects";
 import type { TimeEntry } from "@/hooks/use-timer";
 import type { User, Workspace } from "@/hooks/use-workspaces";
-import type { OnboardingState } from "../storage";
 
 export interface StepProps {
 	ws: string;
 	workspace: Workspace;
 	me: User;
-	state: OnboardingState;
-	update: (change: (current: OnboardingState) => OnboardingState) => void;
+	/** Guarda en las preferencias que el usuario dio un paso por hecho. */
+	completeStep: (step: OnboardingStep) => void;
 	projects: Project[];
 	running: TimeEntry | null;
 	/** El paso terminó: la guía abre el siguiente pendiente. */
@@ -17,9 +17,9 @@ export interface StepProps {
 
 /** Divisas de trabajo de este workspace, en orden, con las de las tarifas existentes. */
 export function workingCurrencies(
-	props: Pick<StepProps, "ws" | "state" | "projects">,
+	props: Pick<StepProps, "workspace" | "projects">,
 ): string[] {
-	const codes = [...(props.state.currencies[props.ws] ?? [])];
+	const codes = [...props.workspace.working_currencies];
 	for (const project of props.projects) {
 		const code = project.hourly_rate?.currency;
 		if (code && !codes.includes(code)) codes.push(code);

@@ -14,7 +14,7 @@ import type { StepProps } from "./types";
  * cambia desde el perfil (la API mueve las dos, ADR 0012); en uno compartido,
  * solo si eres admin.
  */
-export function ZoneStep({ ws, workspace, update, onDone }: StepProps) {
+export function ZoneStep({ ws, workspace, completeStep, onDone }: StepProps) {
 	const id = useId();
 	const [zone, setZone] = useState(workspace.timezone);
 	const [error, setError] = useState<DescribedError | null>(null);
@@ -27,7 +27,7 @@ export function ZoneStep({ ws, workspace, update, onDone }: StepProps) {
 	const confirm = () => {
 		setError(null);
 		const done = () => {
-			update((s) => ({ ...s, zones: { ...s.zones, [ws]: true } }));
+			completeStep("timezone");
 			onDone();
 		};
 		if (zone === workspace.timezone) {

@@ -18,6 +18,7 @@ con 1 si falla un paso o hay desajustes de contrato.
 from __future__ import annotations
 
 import argparse
+import calendar
 import json
 import os
 import sys
@@ -147,6 +148,7 @@ class Smoke:
         self.step("páginas, bloques, menciones, backlinks y búsqueda", self.t_pages)
         self.step("aislamiento entre usuarios", self.t_isolation)
         self.step("invitación por correo (Mailpit) y rol viewer", self.t_invitation)
+        self.step("agenda, serie mensual, vínculos, preferencias y divisas", self.t_client_views)
         self.step("sobre de error y request_id", self.t_errors)
         self.step("cierre de sesión y reutilización de refresh token", self.t_logout)
         return 0
@@ -640,12 +642,72 @@ class Smoke:
         self.eq("bob role", roles.get(self.bob["user"]["id"]), "viewer")
         self.call("PATCH", f"{W}/members/{self.bob['user']['id']}", {"role": "editor"}, token=self.token, expect=204)
         self.call("POST", f"{self.F}/categories", {"name": "Bob", "kind": "expense"}, token=tb, expect=201)
+        self.transfer_there_and_back(tb)
         self.call("DELETE", f"{W}/members/{self.bob['user']['id']}", token=self.token, expect=204)
         r = self.raw("GET", f"{self.F}/accounts", token=tb)
         self.ok("removed member loses access", r.status in (403, 404), f"-> {r.status}")
         other = self.call("POST", f"{W}/invitations", {"email": f"nadie-{self.run_id}@example.com", "role": "editor"},
                           token=self.token, expect=201)
         self.call("DELETE", f"{W}/invitations/{other['id']}", token=self.token, expect=204)
+
+    def transfer_there_and_back(self, heir: str) -> None:
+        """Traspasa el workspace compartido al invitado y lo recupera."""
+        W, owner = self.W, self.token
+        url = f"{W}/transfer-ownership"
+        to_heir = {"user_id": self.bob["user"]["id"]}
+        self.call("POST", url, to_heir, token=heir, expect=403)
+        view = self.call("POST", url, to_heir, token=owner, expect=200)
+        self.eq("former owner", view["role"], "admin")
+        self.eq("new owner", self.call("GET", W, token=heir, expect=200)["role"], "owner")
+        self.call("POST", url, to_heir, token=owner, expect=403)
+        self.call("POST", f"/workspaces/{self.personal_ws}/transfer-ownership", to_heir,
+                  token=owner, expect=409)
+        self.call("POST", url, {"user_id": self.user_id}, token=heir, expect=200)
+        self.eq("ownership recovered", self.call("GET", W, token=owner, expect=200)["role"], "owner")
+
+    # ---------------------------------------------------- consultas de cliente
+    def t_client_views(self) -> None:
+        t, W, F = self.token, self.W, self.F
+
+        agenda = self.call("GET", f"{W}/tasks", token=t,
+                           query={"scope": "today", "project_status": "active", "limit": 100}, expect=200)
+        self.ok("overdue task in today's agenda", any(x["id"] == self.task for x in agenda["data"]), agenda)
+        due = self.call("GET", f"{W}/tasks", token=t,
+                        query={"due_before": "today", "project_id": self.project}, expect=200)
+        self.eq("due tasks", [x["id"] for x in due["data"]], [self.task])
+        self.call("GET", f"{W}/tasks", token=t, query={"due_before": "mañana"}, expect=422)
+
+        month = DAY[:7]
+        series = self.call("GET", f"{F}/cashflow/monthly", token=t,
+                           query={"from": month, "to": month}, expect=200)
+        self.eq("one month", [m["month"] for m in series["months"]], [month])
+        self.eq("month equals the series total", series["months"][0]["currencies"], series["totals"])
+        last = calendar.monthrange(int(month[:4]), int(month[5:]))[1]
+        ranged = self.call("GET", f"{F}/cashflow", token=t,
+                           query={"from": f"{month}-01", "to": f"{month}-{last:02d}"}, expect=200)
+        self.eq("series matches the cashflow report", series["totals"], ranged["currencies"])
+        self.call("GET", f"{F}/cashflow/monthly", token=t, query={"from": "2024-01", "to": month}, expect=422)
+
+        linked = self.call("GET", f"{W}/projects/{self.project}/transactions", token=t, expect=200)
+        ids = [link["transaction"]["id"] for link in linked["data"]]
+        self.ok("project has linked transactions", bool(ids), linked)
+        found = self.call("POST", f"{W}/project-transactions/lookup",
+                          {"transaction_ids": ids + [str(uuid.uuid4())]}, token=t, expect=200)
+        self.eq("lookup", sorted((x["transaction_id"], x["project_id"]) for x in found),
+                sorted((i, self.project) for i in ids))
+
+        empty = self.call("GET", f"{W}/me/preferences", token=t, expect=200)
+        self.eq("no capacity chosen", empty["daily_capacity_hours"], None)
+        wanted = {"daily_capacity_hours": 6,
+                  "onboarding": {"dismissed": True, "completed_steps": ["timezone", "account"]}}
+        self.eq("saved preferences",
+                self.call("PUT", f"{W}/me/preferences", wanted, token=t, expect=200), wanted)
+        self.eq("stored preferences", self.call("GET", f"{W}/me/preferences", token=t, expect=200), wanted)
+        self.call("PUT", f"{W}/me/preferences", {**wanted, "daily_capacity_hours": 30}, token=t, expect=422)
+
+        ws = self.call("PATCH", W, {"working_currencies": ["BOB", "USD"]}, token=t, expect=200)
+        self.eq("working currencies", ws["working_currencies"], ["BOB", "USD"])
+        self.call("PATCH", W, {"working_currencies": ["ZZZ"]}, token=t, expect=422)
 
     # ---------------------------------------------------------------- errores
     def t_errors(self) -> None:

@@ -13,6 +13,8 @@ export type StepId =
 export interface StepFacts {
 	zoneConfirmed: boolean;
 	currencyCount: number;
+	/** Quien no puede elegir las divisas del workspace las dio por vistas. */
+	currenciesConfirmed: boolean;
 	projectCount: number;
 	/** Hay un temporizador en marcha o alguna entrada de tiempo. */
 	hasTime: boolean;
@@ -40,7 +42,7 @@ export function isDone(id: StepId, facts: StepFacts): boolean {
 			return facts.zoneConfirmed;
 		case "divisas":
 			// Un proyecto con tarifa o una cuenta ya implican una divisa elegida.
-			return facts.currencyCount > 0;
+			return facts.currencyCount > 0 || facts.currenciesConfirmed;
 		case "proyecto":
 			return facts.projectCount > 0;
 		case "temporizador":

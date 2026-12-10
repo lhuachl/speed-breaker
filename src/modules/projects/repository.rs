@@ -488,6 +488,74 @@ pub async fn update_task(
         .await
 }
 
+/// Filtros del listado de tareas de todo el workspace.
+#[derive(Debug, Clone, Default)]
+pub struct WorkspaceTaskFilterRow {
+    pub status: Option<&'static str>,
+    pub project_status: Option<&'static str>,
+    pub project_id: Option<Uuid>,
+    pub assignee_id: Option<Uuid>,
+    pub due_after: Option<NaiveDate>,
+    pub due_before: Option<NaiveDate>,
+    /// Agenda del día: el día local y su intervalo `[inicio, fin)` en UTC.
+    pub agenda: Option<(NaiveDate, DateTime<Utc>, DateTime<Utc>)>,
+}
+
+/// Tareas de todos los proyectos del workspace, paginadas por `(created_at, id)`.
+pub async fn list_workspace_tasks(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    filter: &WorkspaceTaskFilterRow,
+    newest_first: bool,
+    after: Option<Cursor>,
+    fetch_limit: i64,
+) -> sqlx::Result<Vec<TaskRow>> {
+    let (cmp, dir) = if newest_first {
+        ("<", "DESC")
+    } else {
+        (">", "ASC")
+    };
+    let sql = format!(
+        "SELECT {columns} FROM tasks t
+         WHERE t.workspace_id = $1
+           AND ($2::text IS NULL OR t.status = $2)
+           AND ($3::uuid IS NULL OR t.project_id = $3)
+           AND ($4::uuid IS NULL OR t.assignee_id = $4)
+           AND ($5::date IS NULL OR t.due_date >= $5)
+           AND ($6::date IS NULL OR t.due_date <= $6)
+           AND ($7::text IS NULL OR EXISTS (
+                 SELECT 1 FROM projects p
+                  WHERE p.workspace_id = t.workspace_id AND p.id = t.project_id
+                    AND p.status = $7))
+           AND ($8::date IS NULL
+                OR t.status = 'in_progress'
+                OR (t.status = 'todo' AND t.due_date <= $8)
+                OR (t.status = 'done'
+                    AND (t.due_date = $8 OR (t.completed_at >= $9 AND t.completed_at < $10))))
+           AND ($11::timestamptz IS NULL OR (t.created_at, t.id) {cmp} ($11, $12::uuid))
+         ORDER BY t.created_at {dir}, t.id {dir}
+         LIMIT $13",
+        columns = task_columns!(),
+    );
+    // Auditado: solo se interpolan fragmentos constantes elegidos arriba.
+    sqlx::query_as::<_, TaskRow>(AssertSqlSafe(sql))
+        .bind(workspace_id)
+        .bind(filter.status)
+        .bind(filter.project_id)
+        .bind(filter.assignee_id)
+        .bind(filter.due_after)
+        .bind(filter.due_before)
+        .bind(filter.project_status)
+        .bind(filter.agenda.map(|(day, _, _)| day))
+        .bind(filter.agenda.map(|(_, start, _)| start))
+        .bind(filter.agenda.map(|(_, _, end)| end))
+        .bind(after.map(|c| c.created_at))
+        .bind(after.map(|c| c.id))
+        .bind(fetch_limit)
+        .fetch_all(exec)
+        .await
+}
+
 /// Borra la tarea; sus subtareas caen en cascada.
 pub async fn delete_task(
     exec: impl PgExecutor<'_>,
@@ -568,6 +636,23 @@ pub async fn find_transaction_link(
     .bind(workspace_id)
     .bind(transaction_id)
     .fetch_optional(exec)
+    .await
+}
+
+/// Proyecto de cada una de las transacciones dadas que tenga vínculo.
+pub async fn links_for_transactions(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    transaction_ids: &[Uuid],
+) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
+    sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT transaction_id, project_id FROM project_transactions
+          WHERE workspace_id = $1 AND transaction_id = ANY($2)
+          ORDER BY transaction_id",
+    )
+    .bind(workspace_id)
+    .bind(transaction_ids)
+    .fetch_all(exec)
     .await
 }
 

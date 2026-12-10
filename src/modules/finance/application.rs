@@ -37,7 +37,7 @@ use crate::shared::errors::AppError;
 use crate::shared::ids::new_id;
 use crate::shared::money::CurrencyCode;
 use crate::shared::pagination::{Cursor, Page, PageRequest, split_page};
-use crate::shared::time::DateOrInstant;
+use crate::shared::time::{DateOrInstant, YearMonth};
 
 const NAME_MAX: usize = 120;
 const CATEGORY_NAME_MAX: usize = 80;
@@ -233,6 +233,34 @@ pub struct CashflowView {
     pub timezone: String,
     /// Una línea por divisa con movimientos.
     pub currencies: Vec<CashflowLine>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+/// Flujo de caja de un mes local.
+pub struct CashflowMonth {
+    /// Mes `YYYY-MM` en la zona del workspace.
+    #[schema(example = "2026-01")]
+    pub month: String,
+    /// Una línea por divisa con movimientos ese mes; vacía si no hubo.
+    pub currencies: Vec<CashflowLine>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+/// Serie mensual del flujo de caja, con el mismo criterio que [`CashflowView`].
+pub struct CashflowMonthlyView {
+    /// Primer mes de la serie.
+    #[schema(example = "2026-01")]
+    pub from: String,
+    /// Último mes de la serie (incluido).
+    #[schema(example = "2026-12")]
+    pub to: String,
+    /// Zona horaria IANA del workspace con la que se cortaron los meses.
+    #[schema(example = "America/La_Paz")]
+    pub timezone: String,
+    /// Totales de toda la serie, una línea por divisa con movimientos.
+    pub totals: Vec<CashflowLine>,
+    /// Todos los meses del rango, en orden, también los que no tienen movimientos.
+    pub months: Vec<CashflowMonth>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -1806,6 +1834,76 @@ pub async fn cashflow(
         to,
         timezone: tz.name().to_owned(),
         currencies: lines,
+    })
+}
+
+/// Meses que admite como máximo la serie mensual.
+pub const CASHFLOW_MAX_MONTHS: usize = 24;
+
+/// Flujo de caja por divisa y mes local, de `from` a `to` incluidos (24 meses
+/// como máximo). Una sola consulta al ledger, sea cual sea el rango.
+pub async fn cashflow_monthly(
+    db: &PgPool,
+    workspace_id: Uuid,
+    from: YearMonth,
+    to: YearMonth,
+) -> Result<CashflowMonthlyView, AppError> {
+    if to < from {
+        return Err(AppError::invalid_field("to", "must be on or after from"));
+    }
+    let months = from.through(to, CASHFLOW_MAX_MONTHS);
+    if months.len() > CASHFLOW_MAX_MONTHS {
+        return Err(AppError::invalid_field(
+            "to",
+            &format!("the series covers at most {CASHFLOW_MAX_MONTHS} months"),
+        ));
+    }
+    let tz = identity::workspace_timezone(db, workspace_id).await?;
+    let starts: Vec<DateTime<Utc>> = months.iter().map(|month| month.start(tz)).collect();
+    let end = to
+        .next()
+        .ok_or_else(|| AppError::invalid_field("to", "month out of range"))?
+        .start(tz);
+    let currencies = Currencies::load(db, workspace_id).await?;
+    let rows = repo::cashflow_by_bucket(db, workspace_id, &starts, end).await?;
+
+    let line = |currency: String, income: Decimal, expense: Decimal| CashflowLine {
+        income: currencies.fmt(income, &currency),
+        expense: currencies.fmt(expense, &currency),
+        net: currencies.fmt(income - expense, &currency),
+        currency,
+    };
+    let mut series: Vec<CashflowMonth> = months
+        .iter()
+        .map(|month| CashflowMonth {
+            month: month.to_string(),
+            currencies: Vec::new(),
+        })
+        .collect();
+    let mut totals: BTreeMap<String, (Decimal, Decimal)> = BTreeMap::new();
+    for row in rows {
+        let total = totals.entry(row.currency.clone()).or_default();
+        total.0 += row.income;
+        total.1 += row.expense;
+        if let Some(month) = usize::try_from(row.bucket)
+            .ok()
+            .and_then(|bucket| bucket.checked_sub(1))
+            .and_then(|index| series.get_mut(index))
+        {
+            month
+                .currencies
+                .push(line(row.currency, row.income, row.expense));
+        }
+    }
+    Ok(CashflowMonthlyView {
+        from: from.to_string(),
+        to: to.to_string(),
+        timezone: tz.name().to_owned(),
+        totals: totals
+            .into_iter()
+            .map(|(currency, (income, expense))| line(currency, income, expense))
+            .collect(),
+        months: series,
     })
 }
 

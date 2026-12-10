@@ -792,7 +792,231 @@ async fn project_endpoints_are_in_the_openapi_contract(db: PgPool) {
         "/api/v1/workspaces/{workspace_id}/projects/{id}/tasks",
         "/api/v1/workspaces/{workspace_id}/tasks/{id}",
         "/api/v1/workspaces/{workspace_id}/tasks/{id}/subtasks",
+        "/api/v1/workspaces/{workspace_id}/tasks",
     ] {
         assert!(doc["paths"][path].is_object(), "missing {path}");
     }
+}
+
+// ---------------------------------------------- tareas de todo el workspace
+
+fn tasks_url(ws: &str) -> String {
+    format!("/api/v1/workspaces/{ws}/tasks")
+}
+
+fn titles(page: &Value) -> Vec<String> {
+    let mut titles: Vec<String> = page["data"]
+        .as_array()
+        .unwrap_or_else(|| panic!("not a page: {page}"))
+        .iter()
+        .map(|task| task["title"].as_str().unwrap().to_owned())
+        .collect();
+    titles.sort();
+    titles
+}
+
+#[sqlx::test]
+async fn workspace_tasks_are_listed_across_projects_with_combined_filters(db: PgPool) {
+    let alice = register(&db, "agenda-filters@example.com").await;
+    let ws = personal_workspace_id(&db, &alice).await;
+    let client = Client::with_token(&db, &alice.access);
+    let web = id(&create_project(&client, &ws, json!({ "name": "Web" })).await);
+    let old =
+        id(&create_project(&client, &ws, json!({ "name": "Old", "status": "archived" })).await);
+    create_task(
+        &client,
+        &ws,
+        &web,
+        json!({ "title": "a", "due_date": "2026-01-10" }),
+    )
+    .await;
+    create_task(
+        &client,
+        &ws,
+        &web,
+        json!({ "title": "b", "status": "in_progress", "assignee_id": alice.user_id }),
+    )
+    .await;
+    create_task(
+        &client,
+        &ws,
+        &old,
+        json!({ "title": "c", "due_date": "2026-01-20" }),
+    )
+    .await;
+
+    let get = |query: String| {
+        let client = &client;
+        let url = format!("{}{query}", tasks_url(&ws));
+        async move {
+            let (status, body) = client.get(&url).await;
+            assert_eq!(status, StatusCode::OK, "{url}: {body}");
+            body
+        }
+    };
+    assert_eq!(titles(&get(String::new()).await), ["a", "b", "c"]);
+    assert_eq!(titles(&get("?status=in_progress".into()).await), ["b"]);
+    assert_eq!(titles(&get(format!("?project_id={old}")).await), ["c"]);
+    assert_eq!(
+        titles(&get("?project_status=active".into()).await),
+        ["a", "b"]
+    );
+    assert_eq!(
+        titles(&get(format!("?assignee_id={}", alice.user_id)).await),
+        ["b"]
+    );
+    // Los dos límites son inclusivos.
+    assert_eq!(
+        titles(&get("?due_after=2026-01-10&due_before=2026-01-10".into()).await),
+        ["a"]
+    );
+    assert_eq!(titles(&get("?due_after=2026-01-11".into()).await), ["c"]);
+    assert_eq!(titles(&get("?due_before=today".into()).await), ["a", "c"]);
+
+    // Paginación: más recientes primero por defecto, sin repetir ni saltar.
+    let first = get("?limit=2".into()).await;
+    assert_eq!(titles(&first), ["b", "c"]);
+    let cursor = first["next_cursor"].as_str().expect("cursor");
+    let second = get(format!("?limit=2&cursor={cursor}")).await;
+    assert_eq!(titles(&second), ["a"]);
+    assert!(second["next_cursor"].is_null());
+    let oldest = get("?limit=1&sort=created_at".into()).await;
+    assert_eq!(titles(&oldest), ["a"]);
+
+    for query in [
+        "?status=nope",
+        "?scope=week",
+        "?due_before=yesterday",
+        "?due_after=2026-02-01&due_before=2026-01-01",
+        "?sort=position",
+        "?limit=0",
+        "?cursor=nope",
+        "?project_id=nope",
+    ] {
+        let (status, body) = client.get(&format!("{}{query}", tasks_url(&ws))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}: {body}");
+        assert_eq!(body["error"]["code"], "VALIDATION_FAILED");
+    }
+}
+
+#[sqlx::test]
+async fn the_today_agenda_cuts_the_day_in_the_workspace_time_zone(db: PgPool) {
+    use speed_breaker::modules::projects::application::{
+        WorkspaceTaskFilter, list_workspace_tasks,
+    };
+    use speed_breaker::shared::pagination::PageRequest;
+
+    let alice = register(&db, "agenda-tz@example.com").await;
+    let ws = personal_workspace_id(&db, &alice).await;
+    let client = Client::with_token(&db, &alice.access);
+    let (status, _) = client
+        .patch(
+            &format!("/api/v1/workspaces/{ws}"),
+            json!({ "timezone": "America/La_Paz" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let project = id(&create_project(&client, &ws, json!({ "name": "P" })).await);
+    for (title, status, due) in [
+        ("doing-undated", "in_progress", None),
+        ("doing-future", "in_progress", Some("2026-03-01")),
+        ("todo-overdue", "todo", Some("2026-01-02")),
+        ("todo-today", "todo", Some("2026-01-31")),
+        ("todo-tomorrow", "todo", Some("2026-02-01")),
+        ("todo-undated", "todo", None),
+        ("cancelled-today", "cancelled", Some("2026-01-31")),
+        ("done-due-today", "done", Some("2026-01-31")),
+        ("done-closed-today", "done", None),
+        ("done-closed-yesterday", "done", Some("2026-01-02")),
+    ] {
+        let mut body = json!({ "title": title, "status": status });
+        if let Some(due) = due {
+            body["due_date"] = json!(due);
+        }
+        create_task(&client, &ws, &project, body).await;
+    }
+    // 31 de enero en La Paz (UTC-4): [31/01 04:00Z, 01/02 04:00Z).
+    sqlx::query(
+        "UPDATE tasks SET completed_at = CASE title
+             WHEN 'done-closed-today' THEN timestamptz '2026-02-01 03:30:00Z'
+             ELSE timestamptz '2026-01-31 03:30:00Z' END
+         WHERE status = 'done'",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let filter = WorkspaceTaskFilter {
+        today_agenda: true,
+        ..WorkspaceTaskFilter::default()
+    };
+    // A las 02:00Z del 1 de febrero, en La Paz todavía es 31 de enero.
+    let page = list_workspace_tasks(
+        &db,
+        ws.parse().unwrap(),
+        &filter,
+        true,
+        &PageRequest::first(),
+        "2026-02-01T02:00:00Z".parse().unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        titles(&serde_json::to_value(page).unwrap()),
+        [
+            "doing-future",
+            "doing-undated",
+            "done-closed-today",
+            "done-due-today",
+            "todo-overdue",
+            "todo-today",
+        ]
+    );
+
+    // Por HTTP, `scope=today` usa el reloj real: lo en curso siempre está.
+    let (status, body) = client.get(&format!("{}?scope=today", tasks_url(&ws))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let found = titles(&body);
+    assert!(found.contains(&"doing-undated".to_owned()), "{found:?}");
+    assert!(!found.contains(&"cancelled-today".to_owned()), "{found:?}");
+}
+
+#[sqlx::test]
+async fn workspace_tasks_are_isolated_and_readable_by_viewers(db: PgPool) {
+    let owner = register(&db, "agenda-owner@example.com").await;
+    let viewer = register(&db, "agenda-viewer@example.com").await;
+    let outsider = register(&db, "agenda-outsider@example.com").await;
+    let ws = create_shared(&db, &owner, "Equipo").await;
+    invite_and_accept(
+        &db,
+        &owner,
+        &ws,
+        &viewer,
+        "agenda-viewer@example.com",
+        "viewer",
+    )
+    .await;
+    let owner_client = Client::with_token(&db, &owner.access);
+    let project = id(&create_project(&owner_client, &ws, json!({ "name": "P" })).await);
+    create_task(&owner_client, &ws, &project, json!({ "title": "secret" })).await;
+
+    let (status, body) = Client::with_token(&db, &viewer.access)
+        .get(&tasks_url(&ws))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(titles(&body), ["secret"]);
+
+    let stranger = Client::with_token(&db, &outsider.access);
+    assert_eq!(stranger.get(&tasks_url(&ws)).await.0, StatusCode::NOT_FOUND);
+    // Filtrar por un proyecto de otro workspace no enseña nada suyo.
+    let own = personal_workspace_id(&db, &outsider).await;
+    let (status, body) = stranger
+        .get(&format!("{}?project_id={project}", tasks_url(&own)))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(titles(&body).is_empty());
+    assert_eq!(
+        Client::new(&db).get(&tasks_url(&ws)).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 }

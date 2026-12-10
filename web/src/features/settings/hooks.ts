@@ -116,14 +116,18 @@ export function useUpdateMe() {
 export function useUpdateWorkspace(ws: string) {
 	const client = useQueryClient();
 	return useMutation({
-		mutationFn: (body: { name?: string; timezone?: string }) =>
+		mutationFn: (body: Schema<"UpdateWorkspaceRequest">) =>
 			unwrap(
 				api.PATCH("/workspaces/{workspace_id}", {
 					params: { path: { workspace_id: ws } },
 					body,
 				}),
 			),
-		onSuccess: () => {
+		onSuccess: (updated) => {
+			// La lista de workspaces se pinta al momento; luego se recarga.
+			client.setQueryData<Schema<"WorkspaceView">[]>(qk.workspaces(), (list) =>
+				list?.map((w) => (w.id === updated.id ? updated : w)),
+			);
 			void client.invalidateQueries({ queryKey: qk.workspaces() });
 			// Los informes por días del workspace cambian con la zona.
 			void client.invalidateQueries({ queryKey: ["ws", ws] });
@@ -143,6 +147,24 @@ export function useChangeRole(ws: string) {
 			),
 		onSettled: () =>
 			client.invalidateQueries({ queryKey: settingsKeys.members(ws) }),
+	});
+}
+
+/** Traspasa la propiedad: quien lo hace queda como admin. */
+export function useTransferOwnership(ws: string) {
+	const client = useQueryClient();
+	return useMutation({
+		mutationFn: (userId: string) =>
+			unwrap(
+				api.POST("/workspaces/{workspace_id}/transfer-ownership", {
+					params: { path: { workspace_id: ws } },
+					body: { user_id: userId },
+				}),
+			),
+		onSuccess: () => {
+			void client.invalidateQueries({ queryKey: qk.workspaces() });
+			void client.invalidateQueries({ queryKey: settingsKeys.members(ws) });
+		},
 	});
 }
 

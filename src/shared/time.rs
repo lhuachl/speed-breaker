@@ -12,7 +12,7 @@
 
 use std::fmt;
 
-use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Days, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Deserializer, de};
 
 /// Zona horaria IANA, reexportada para que los módulos no dependan del crate.
@@ -81,6 +81,54 @@ fn first_instant_after_gap(local: NaiveDateTime, tz: Tz) -> DateTime<Utc> {
         }
     }
     DateTime::from_timestamp(high, 0).unwrap_or(DateTime::<Utc>::MAX_UTC)
+}
+
+/// Mes del calendario (`YYYY-MM`), interpretado en la zona del workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct YearMonth(NaiveDate);
+
+impl YearMonth {
+    /// `None` si no es un mes `YYYY-MM` válido.
+    pub fn parse(raw: &str) -> Option<Self> {
+        let (year, month) = raw.split_once('-')?;
+        let digits = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
+        if year.len() != 4 || month.len() != 2 || !digits(year) || !digits(month) {
+            return None;
+        }
+        NaiveDate::from_ymd_opt(year.parse().ok()?, month.parse().ok()?, 1).map(Self)
+    }
+
+    /// Mes siguiente; `None` fuera del rango representable.
+    pub fn next(self) -> Option<Self> {
+        self.0.checked_add_months(Months::new(1)).map(Self)
+    }
+
+    /// Meses de `self` a `last`, ambos incluidos; vacío si `last` es anterior.
+    /// Corta en `max + 1` elementos para que quien llama detecte el exceso.
+    pub fn through(self, last: Self, max: usize) -> Vec<Self> {
+        std::iter::successors(Some(self), |month| month.next())
+            .take_while(|month| *month <= last)
+            .take(max + 1)
+            .collect()
+    }
+
+    /// Primer instante (UTC) del mes en `tz`.
+    pub fn start(self, tz: Tz) -> DateTime<Utc> {
+        local_day_start(self.0, tz)
+    }
+}
+
+impl fmt::Display for YearMonth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0.format("%Y-%m"))
+    }
+}
+
+impl<'de> Deserialize<'de> for YearMonth {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse(&raw).ok_or_else(|| de::Error::custom("expected a YYYY-MM month"))
+    }
 }
 
 /// Límite de un rango que admite un instante exacto o un día local.
@@ -159,6 +207,44 @@ mod tests {
 
     fn tz(name: &str) -> Tz {
         parse_timezone(name).unwrap()
+    }
+
+    #[test]
+    fn months_are_strict_and_cross_years() {
+        let month = |raw: &str| YearMonth::parse(raw);
+        for bad in [
+            "2026-13",
+            "2026-00",
+            "2026-1",
+            "26-01",
+            "2026-01-01",
+            "+026-01",
+            "",
+        ] {
+            assert_eq!(month(bad), None, "{bad}");
+        }
+        let months = month("2026-11")
+            .unwrap()
+            .through(month("2027-02").unwrap(), 24);
+        let names: Vec<String> = months.iter().map(ToString::to_string).collect();
+        assert_eq!(names, ["2026-11", "2026-12", "2027-01", "2027-02"]);
+        assert!(
+            month("2026-02")
+                .unwrap()
+                .through(month("2026-01").unwrap(), 24)
+                .is_empty()
+        );
+        assert_eq!(
+            month("2026-01")
+                .unwrap()
+                .through(month("9999-12").unwrap(), 24)
+                .len(),
+            25
+        );
+        assert_eq!(
+            month("2026-02").unwrap().start(tz("America/La_Paz")),
+            utc("2026-02-01T04:00:00Z")
+        );
     }
 
     #[test]

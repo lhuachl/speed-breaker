@@ -7,11 +7,12 @@ import { WorkspaceMissing } from "@/components/states/WorkspaceMissing";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { settingsRoutes } from "@/features/settings/nav";
+import { useUpdatePreferences, withStep } from "@/hooks/use-preferences";
 import { useMe, useWorkspace } from "@/hooks/use-workspaces";
 import { go } from "@/lib/navigation";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
-import { useOnboardingState, useStepFacts } from "./hooks";
+import { useStepFacts } from "./hooks";
 import {
 	isActivated,
 	isDone,
@@ -38,12 +39,12 @@ import { ZoneStep } from "./steps/ZoneStep";
 function OnboardingScreen({ ws }: { ws: string }) {
 	const { workspace, notFound, error, refetch } = useWorkspace(ws);
 	const me = useMe();
-	const onboarding = useOnboardingState(me.data?.id);
-	const data = useStepFacts(ws, onboarding.state);
+	const data = useStepFacts(ws);
+	const updatePreferences = useUpdatePreferences(ws);
 	const [open, setOpen] = useState<StepId | null>(null);
 	const [touched, setTouched] = useState(false);
 
-	const ready = workspace && me.data && onboarding.loaded && !data.isLoading;
+	const ready = workspace && me.data && data.preferences && !data.isLoading;
 	const suggested = nextStep(data.facts);
 
 	// Al cargar (y tras cada paso), se abre el siguiente pendiente.
@@ -69,8 +70,10 @@ function OnboardingScreen({ ws }: { ws: string }) {
 	}
 
 	const dismiss = () => {
-		onboarding.update((s) => ({ ...s, dismissed: true }));
-		void go(routes.hoy(ws));
+		void updatePreferences((current) => ({
+			...current,
+			onboarding: { ...current.onboarding, dismissed: true },
+		})).then(() => go(routes.hoy(ws)));
 	};
 
 	const { done, total } = progress(data.facts);
@@ -136,8 +139,10 @@ function OnboardingScreen({ ws }: { ws: string }) {
 										ws,
 										workspace,
 										me: me.data,
-										state: onboarding.state,
-										update: onboarding.update,
+										completeStep: (step) =>
+											void updatePreferences((current) =>
+												withStep(current, step),
+											),
 										projects: data.projects,
 										running: data.running,
 										onDone: () => setTouched(false),

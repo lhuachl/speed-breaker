@@ -9,9 +9,9 @@ use axum::{
     Json, Router,
     extract::State,
     http::StatusCode,
-    routing::{delete, get},
+    routing::{delete, get, post},
 };
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -21,10 +21,11 @@ use crate::api::state::AppState;
 use crate::modules::identity::application::Role;
 use crate::modules::projects::application::{
     self as projects, CreateProject, CreateTask, LinkTransaction, LinkedTransactionView,
-    ProjectFilter, ProjectView, TaskFilter, TaskPageRequest, TaskView, UpdateProject, UpdateTask,
+    LookupProjectTransactions, ProjectFilter, ProjectView, TaskFilter, TaskPageRequest, TaskView,
+    TransactionProject, UpdateProject, UpdateTask, WorkspaceTaskFilter,
 };
 use crate::modules::projects::domain::{
-    ProjectSort, ProjectStatus, TaskPriority, TaskSort, TaskStatus,
+    DayBound, ProjectSort, ProjectStatus, TaskAgenda, TaskPriority, TaskSort, TaskStatus,
 };
 use crate::shared::errors::AppError;
 use crate::shared::pagination::{Limit, Page, PageQuery};
@@ -100,6 +101,36 @@ impl ListTasksQuery {
         };
         Ok((filter, page))
     }
+}
+
+/// Filtros y paginación del listado de tareas de todo el workspace.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListWorkspaceTasksQuery {
+    /// `today`: solo la agenda del día local del workspace (en curso, por hacer
+    /// vencidas hasta hoy y hechas que vencían o se cerraron hoy).
+    #[param(inline)]
+    pub scope: Option<TaskAgenda>,
+    /// Solo tareas en este estado.
+    pub status: Option<TaskStatus>,
+    /// Solo tareas de proyectos en este estado.
+    pub project_status: Option<ProjectStatus>,
+    /// Solo tareas de este proyecto.
+    pub project_id: Option<Uuid>,
+    /// Solo tareas de este responsable.
+    pub assignee_id: Option<Uuid>,
+    /// Fecha límite en este día o posterior: `YYYY-MM-DD` o `today`.
+    #[param(value_type = Option<String>, example = "2026-12-01")]
+    pub due_after: Option<DayBound>,
+    /// Fecha límite en este día o anterior: `YYYY-MM-DD` o `today`.
+    #[param(value_type = Option<String>, example = "today")]
+    pub due_before: Option<DayBound>,
+    /// `-created_at` (por defecto, más recientes primero) o `created_at`.
+    pub sort: Option<String>,
+    /// Número máximo de elementos por página (1 a 100, 25 por defecto).
+    pub limit: Option<u32>,
+    /// Cursor opaco devuelto como `next_cursor` por la página anterior.
+    pub cursor: Option<String>,
 }
 
 // --------------------------------------------------------------- proyectos
@@ -269,6 +300,49 @@ pub async fn create_task(
     ctx.require(Role::Editor)?;
     let task = projects::create_task(&state.db, ctx.workspace_id, path.id, body).await?;
     Ok((StatusCode::CREATED, Json(task)))
+}
+
+/// Tareas de todos los proyectos del workspace, por fecha de creación. Los
+/// filtros se combinan; `today` es el día local del workspace (ADR 0012).
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{workspace_id}/tasks", tag = "projects",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier"), ListWorkspaceTasksQuery),
+    responses((status = 200, body = Page<TaskView>), (status = 401), (status = 404), (status = 422))
+)]
+pub async fn list_workspace_tasks(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiQuery(query): ApiQuery<ListWorkspaceTasksQuery>,
+) -> Result<Json<Page<TaskView>>, AppError> {
+    ctx.require(Role::Viewer)?;
+    // Mismos nombres de orden que los proyectos: solo por fecha de creación.
+    let newest_first = ProjectSort::parse(query.sort.as_deref())? == ProjectSort::NewestFirst;
+    let page = PageQuery {
+        limit: query.limit,
+        cursor: query.cursor,
+    }
+    .parse()?;
+    let filter = WorkspaceTaskFilter {
+        status: query.status,
+        project_status: query.project_status,
+        project_id: query.project_id,
+        assignee_id: query.assignee_id,
+        due_after: query.due_after,
+        due_before: query.due_before,
+        today_agenda: query.scope == Some(TaskAgenda::Today),
+    };
+    Ok(Json(
+        projects::list_workspace_tasks(
+            &state.db,
+            ctx.workspace_id,
+            &filter,
+            newest_first,
+            &page,
+            Utc::now(),
+        )
+        .await?,
+    ))
 }
 
 /// Una tarea del workspace.
@@ -456,6 +530,29 @@ pub async fn unlink_transaction(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A qué proyecto pertenece cada una de las transacciones dadas (hasta 200). Es
+/// un `POST` para que la lista vaya en el cuerpo, pero solo lee: basta `viewer`.
+#[utoipa::path(
+    post, path = "/api/v1/workspaces/{workspace_id}/project-transactions/lookup", tag = "projects",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
+    request_body = LookupProjectTransactions,
+    responses(
+        (status = 200, body = Vec<TransactionProject>, description = "Only the linked transactions"),
+        (status = 401), (status = 404), (status = 422)
+    )
+)]
+pub async fn lookup_project_transactions(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiJson(body): ApiJson<LookupProjectTransactions>,
+) -> Result<Json<Vec<TransactionProject>>, AppError> {
+    ctx.require(Role::Viewer)?;
+    Ok(Json(
+        projects::lookup_project_transactions(&state.db, ctx.workspace_id, body).await?,
+    ))
+}
+
 /// Rutas del módulo, todas bajo `/api/v1/workspaces/{workspace_id}`.
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -480,6 +577,14 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/workspaces/{workspace_id}/projects/{id}/transactions/{transaction_id}",
             delete(unlink_transaction),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/project-transactions/lookup",
+            post(lookup_project_transactions),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/tasks",
+            get(list_workspace_tasks),
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/tasks/{id}",

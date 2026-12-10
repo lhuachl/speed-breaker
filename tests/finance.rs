@@ -947,6 +947,7 @@ async fn another_user_cannot_see_or_touch_a_workspace_finances(db: PgPool) {
         format!("/budgets/{budget}"),
         format!("/budgets/{budget}/status"),
         "/cashflow".to_owned(),
+        "/cashflow/monthly?from=2026-01&to=2026-12".to_owned(),
         "/net-worth".to_owned(),
     ];
     for path in &reads {
@@ -1190,6 +1191,7 @@ async fn finance_routes_are_in_the_openapi_contract(db: PgPool) {
         "/api/v1/workspaces/{workspace_id}/finance/transactions/{id}/reverse",
         "/api/v1/workspaces/{workspace_id}/finance/exchanges",
         "/api/v1/workspaces/{workspace_id}/finance/net-worth",
+        "/api/v1/workspaces/{workspace_id}/finance/cashflow/monthly",
     ] {
         assert!(paths.contains_key(path), "missing {path}");
     }
@@ -1234,4 +1236,103 @@ async fn nul_characters_are_a_validation_error_not_a_server_error(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["error"]["code"], "VALIDATION_FAILED");
+}
+
+// ------------------------------------------------------------ serie mensual
+
+#[sqlx::test]
+async fn the_monthly_series_cuts_months_in_the_workspace_time_zone(db: PgPool) {
+    let fin = Fin::new(&db, "fin-monthly@example.com").await;
+    let (status, _) = fin
+        .client
+        .patch(
+            &format!("/api/v1/workspaces/{}", fin.workspace_id),
+            json!({ "timezone": "America/La_Paz" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let bank = fin.account("Bank", "bank", "USD", Some("1000")).await;
+    let cash = fin.account("Cash", "cash", "BOB", Some("1000")).await;
+
+    let movement = async |kind: &str, account: &str, amount: &str, at: &str| {
+        let (status, body) = fin
+            .post(
+                "/transactions",
+                json!({ "kind": kind, "account_id": account, "amount": amount, "occurred_at": at }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["id"].as_str().unwrap().to_owned()
+    };
+    // 31/01 23:30 en La Paz (UTC-4) ya es febrero en UTC, pero cuenta en enero.
+    movement("income", &bank, "100.10", "2026-02-01T03:30:00Z").await;
+    // La medianoche local del 1 de febrero (04:00Z) es el primer instante de febrero.
+    movement("expense", &bank, "30", "2026-02-01T04:00:00Z").await;
+    movement("income", &cash, "70", "2026-03-10T12:00:00Z").await;
+    movement("expense", &bank, "0.15", "2026-01-15T12:00:00Z").await;
+    // Fuera del rango por ambos lados.
+    movement("income", &bank, "999", "2026-01-01T03:59:59Z").await;
+    movement("income", &bank, "999", "2026-04-01T04:00:00Z").await;
+    // Una reversión resta en el mes de la original; una transferencia no cuenta.
+    let undone = movement("expense", &bank, "55", "2026-03-05T12:00:00Z").await;
+    assert_eq!(fin.reverse(&undone).await.0, StatusCode::CREATED);
+    let other = fin.account("Other", "bank", "USD", None).await;
+    fin.transfer(&bank, &other, "10").await;
+
+    let (status, body) = fin.get("/cashflow/monthly?from=2026-01&to=2026-03").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["timezone"], "America/La_Paz");
+    assert_eq!(body["from"], "2026-01");
+    assert_eq!(body["to"], "2026-03");
+    let line = |currency: &str, income: &str, expense: &str, net: &str| json!({ "currency": currency, "income": income, "expense": expense, "net": net });
+    assert_eq!(
+        body["months"],
+        json!([
+            { "month": "2026-01", "currencies": [line("USD", "100.10", "0.15", "99.95")] },
+            { "month": "2026-02", "currencies": [line("USD", "0.00", "30.00", "-30.00")] },
+            { "month": "2026-03", "currencies": [
+                line("BOB", "70.00", "0.00", "70.00"),
+                line("USD", "0.00", "0.00", "0.00"),
+            ] },
+        ])
+    );
+    assert_eq!(
+        body["totals"],
+        json!([
+            line("BOB", "70.00", "0.00", "70.00"),
+            line("USD", "100.10", "30.15", "69.95"),
+        ])
+    );
+    // Los totales de la serie coinciden con el informe del mismo periodo.
+    let (status, ranged) = fin.get("/cashflow?from=2026-01-01&to=2026-03-31").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ranged["currencies"], body["totals"]);
+}
+
+#[sqlx::test]
+async fn the_monthly_series_lists_every_month_and_validates_the_range(db: PgPool) {
+    let fin = Fin::new(&db, "fin-monthly-range@example.com").await;
+    let (status, body) = fin.get("/cashflow/monthly?from=2025-02&to=2027-01").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let months = body["months"].as_array().unwrap();
+    assert_eq!(months.len(), 24);
+    assert_eq!(months[0]["month"], "2025-02");
+    assert_eq!(months[23]["month"], "2027-01");
+    assert!(months.iter().all(|m| m["currencies"] == json!([])));
+    assert_eq!(body["totals"], json!([]));
+
+    for query in [
+        "",
+        "?from=2026-01",
+        "?to=2026-01",
+        "?from=2026-02&to=2026-01",
+        "?from=2025-01&to=2027-01",
+        "?from=2026-13&to=2026-12",
+        "?from=2026-01-01&to=2026-12-31",
+        "?from=0001-01&to=9999-12",
+    ] {
+        let (status, body) = fin.get(&format!("/cashflow/monthly{query}")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}: {body}");
+        assert_eq!(body["error"]["code"], "VALIDATION_FAILED");
+    }
 }

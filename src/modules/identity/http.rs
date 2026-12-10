@@ -16,8 +16,8 @@ use crate::api::extractors::{ApiJson, ApiPath, ApiQuery, CurrentUser, WorkspaceC
 use crate::api::rate_limit::AuthRateLimit;
 use crate::api::state::AppState;
 use crate::modules::identity::application::{
-    self as identity, ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberView,
-    Registration, TokenPair, UserView, VerificationSent, WorkspaceView,
+    self as identity, ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberPreferences,
+    MemberView, Registration, TokenPair, UserView, VerificationSent, WorkspaceView,
 };
 use crate::modules::identity::domain::Role;
 use crate::shared::errors::AppError;
@@ -88,12 +88,22 @@ pub struct UpdateWorkspaceRequest {
     /// Zona horaria IANA (`America/La_Paz`) con la que se cortan los días de los
     /// informes del workspace.
     pub timezone: Option<String>,
+    /// Divisas de trabajo, en orden de preferencia (hasta 20); reemplaza la
+    /// lista. Deben ser globales o propias de este workspace.
+    pub working_currencies: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ChangeRoleRequest {
     /// `admin`, `editor` o `viewer`. `owner` no es asignable.
     pub role: Role,
+}
+
+/// Traspaso de la propiedad de un workspace.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct TransferOwnershipRequest {
+    /// Miembro del workspace que pasará a ser owner.
+    pub user_id: Uuid,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -409,8 +419,9 @@ pub async fn get_workspace(
     ))
 }
 
-/// Cambia el nombre y/o la zona horaria de un workspace. Requiere rol admin o
-/// superior. La zona horaria decide cómo se cortan los días de los informes.
+/// Cambia el nombre, la zona horaria y/o las divisas de trabajo de un
+/// workspace. Requiere rol admin o superior. La zona horaria decide cómo se
+/// cortan los días de los informes.
 #[utoipa::path(
     patch, path = "/api/v1/workspaces/{workspace_id}", tag = "workspaces",
     security(("bearer" = [])),
@@ -419,7 +430,7 @@ pub async fn get_workspace(
     responses(
         (status = 200, body = WorkspaceView), (status = 401),
         (status = 403, description = "Below admin"), (status = 404),
-        (status = 422, description = "Invalid name or unknown IANA time zone")
+        (status = 422, description = "Invalid name, unknown IANA time zone or unknown currency")
     )
 )]
 pub async fn update_workspace(
@@ -435,8 +446,35 @@ pub async fn update_workspace(
             ctx.role,
             body.name.as_deref(),
             body.timezone.as_deref(),
+            body.working_currencies.as_deref(),
         )
         .await?,
+    ))
+}
+
+/// Traspasa la propiedad: `user_id` pasa a `owner` y quien llama, a `admin`.
+/// Solo el owner, con su sesión. Los workspaces personales no se traspasan.
+#[utoipa::path(
+    post, path = "/api/v1/workspaces/{workspace_id}/transfer-ownership", tag = "workspaces",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
+    request_body = TransferOwnershipRequest,
+    responses(
+        (status = 200, body = WorkspaceView, description = "The workspace as seen by the former owner"),
+        (status = 401), (status = 403, description = "Not the owner, or an API key"), (status = 404),
+        (status = 409, description = "Personal workspaces cannot be transferred"),
+        (status = 422, description = "The target is not another member of the workspace")
+    )
+)]
+pub async fn transfer_ownership(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiJson(body): ApiJson<TransferOwnershipRequest>,
+) -> Result<Json<WorkspaceView>, AppError> {
+    ctx.require(Role::Owner)?;
+    let owner = ctx.require_user()?;
+    Ok(Json(
+        identity::transfer_ownership(&state.db, ctx.workspace_id, owner, body.user_id).await?,
     ))
 }
 
@@ -515,6 +553,50 @@ pub async fn remove_member(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ------------------------------------------------------------ preferencias
+
+/// Preferencias propias en este workspace (capacidad diaria y guía de inicio).
+/// Cualquier rol; las API keys no tienen preferencias (403).
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{workspace_id}/me/preferences", tag = "workspaces",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
+    responses((status = 200, body = MemberPreferences), (status = 401), (status = 403), (status = 404))
+)]
+pub async fn get_preferences(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+) -> Result<Json<MemberPreferences>, AppError> {
+    ctx.require(Role::Viewer)?;
+    let user_id = ctx.require_user()?;
+    Ok(Json(
+        identity::get_preferences(&state.db, ctx.workspace_id, user_id).await?,
+    ))
+}
+
+/// Reemplaza las preferencias propias en este workspace. Cualquier rol.
+#[utoipa::path(
+    put, path = "/api/v1/workspaces/{workspace_id}/me/preferences", tag = "workspaces",
+    security(("bearer" = [])),
+    params(("workspace_id" = Uuid, Path, description = "Workspace identifier")),
+    request_body = MemberPreferences,
+    responses(
+        (status = 200, body = MemberPreferences), (status = 401), (status = 403), (status = 404),
+        (status = 422)
+    )
+)]
+pub async fn put_preferences(
+    State(state): State<AppState>,
+    ctx: WorkspaceCtx,
+    ApiJson(body): ApiJson<MemberPreferences>,
+) -> Result<Json<MemberPreferences>, AppError> {
+    ctx.require(Role::Viewer)?;
+    let user_id = ctx.require_user()?;
+    Ok(Json(
+        identity::save_preferences(&state.db, ctx.workspace_id, user_id, body).await?,
+    ))
 }
 
 // ------------------------------------------------------------ invitaciones
@@ -711,6 +793,14 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/workspaces/{workspace_id}",
             get(get_workspace).patch(update_workspace),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/transfer-ownership",
+            post(transfer_ownership),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/me/preferences",
+            get(get_preferences).put(put_preferences),
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/members",

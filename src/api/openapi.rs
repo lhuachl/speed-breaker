@@ -16,16 +16,17 @@ use crate::modules::analytics::application::{
 use crate::modules::analytics::http as analytics;
 use crate::modules::finance::application::{
     AccountChanges, AccountKind, AccountView, BalanceLine, BudgetChanges, BudgetPeriod,
-    BudgetStatusView, BudgetView, CashflowLine, CashflowView, CategoryChanges, CategoryKind,
-    CategoryView, CurrencyKind, CurrencyView, EntryView, ExchangeRateView, LedgerKind,
-    NetWorthConversion, NetWorthView, NewAccount, NewBudget, NewCategory, NewCurrency, NewExchange,
-    NewExchangeRate, NewTransaction, NewTransfer, RateUsed, ReverseTransaction, Side,
-    TransactionChanges, TransactionKind, TransactionStatus, TransactionSummary, TransactionView,
+    BudgetStatusView, BudgetView, CashflowLine, CashflowMonth, CashflowMonthlyView, CashflowView,
+    CategoryChanges, CategoryKind, CategoryView, CurrencyKind, CurrencyView, EntryView,
+    ExchangeRateView, LedgerKind, NetWorthConversion, NetWorthView, NewAccount, NewBudget,
+    NewCategory, NewCurrency, NewExchange, NewExchangeRate, NewTransaction, NewTransfer, RateUsed,
+    ReverseTransaction, Side, TransactionChanges, TransactionKind, TransactionStatus,
+    TransactionSummary, TransactionView,
 };
 use crate::modules::finance::http as finance;
 use crate::modules::identity::application::{
-    ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberView, TokenPair, UserView,
-    VerificationSent, WorkspaceView,
+    ApiKeyView, AuthOutcome, CreatedApiKey, InvitationView, MemberPreferences, MemberView,
+    OnboardingPreferences, OnboardingStep, TokenPair, UserView, VerificationSent, WorkspaceView,
 };
 use crate::modules::identity::domain::Role;
 use crate::modules::identity::http as identity;
@@ -36,8 +37,9 @@ use crate::modules::pages::application::{
 use crate::modules::pages::domain::blocks::BlockType;
 use crate::modules::pages::http as pages;
 use crate::modules::projects::application::{
-    CreateProject, CreateTask, HourlyRate, LinkTransaction, LinkedTransactionView, ProjectView,
-    TaskView, UpdateProject, UpdateTask,
+    CreateProject, CreateTask, HourlyRate, LinkTransaction, LinkedTransactionView,
+    LookupProjectTransactions, ProjectView, TaskView, TransactionProject, UpdateProject,
+    UpdateTask,
 };
 use crate::modules::projects::domain::{ProjectStatus, TaskPriority, TaskStatus};
 use crate::modules::projects::http as projects;
@@ -69,6 +71,9 @@ use crate::modules::time_tracking::http as time;
         identity::create_workspace,
         identity::get_workspace,
         identity::update_workspace,
+        identity::transfer_ownership,
+        identity::get_preferences,
+        identity::put_preferences,
         identity::list_members,
         identity::change_member_role,
         identity::remove_member,
@@ -85,6 +90,8 @@ use crate::modules::time_tracking::http as time;
         projects::update_project,
         projects::delete_project,
         projects::list_tasks,
+        projects::list_workspace_tasks,
+        projects::lookup_project_transactions,
         projects::create_task,
         projects::get_task,
         projects::update_task,
@@ -144,6 +151,7 @@ use crate::modules::time_tracking::http as time;
         finance::delete_budget,
         finance::budget_status,
         finance::cashflow,
+        finance::cashflow_monthly,
         finance::net_worth,
         analytics::project_economics,
     ),
@@ -158,6 +166,10 @@ use crate::modules::time_tracking::http as time;
         identity::NameRequest,
         identity::UpdateWorkspaceRequest,
         identity::ChangeRoleRequest,
+        identity::TransferOwnershipRequest,
+        MemberPreferences,
+        OnboardingPreferences,
+        OnboardingStep,
         identity::CreateInvitationRequest,
         identity::AcceptInvitationRequest,
         identity::CreateApiKeyRequest,
@@ -182,6 +194,8 @@ use crate::modules::time_tracking::http as time;
         TaskPriority,
         LinkTransaction,
         LinkedTransactionView,
+        LookupProjectTransactions,
+        TransactionProject,
         TransactionSummary,
         StartTimer,
         CreateEntry,
@@ -223,6 +237,8 @@ use crate::modules::time_tracking::http as time;
         BudgetStatusView,
         CashflowLine,
         CashflowView,
+        CashflowMonth,
+        CashflowMonthlyView,
         BalanceLine,
         RateUsed,
         NetWorthConversion,

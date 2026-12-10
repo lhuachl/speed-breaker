@@ -1,16 +1,14 @@
 import { ArrowRightIcon } from "lucide-react";
 import { settingsRoutes } from "@/features/settings/nav";
-import { useMe } from "@/hooks/use-workspaces";
-import { useOnboardingState } from "./hooks";
+import { usePreferences } from "@/hooks/use-preferences";
 
 /**
  * Entrada a la guía de inicio desde el estado vacío de Hoy. Desaparece si el
- * usuario la cerró o la terminó (se guarda por usuario en este navegador).
+ * usuario la cerró o la terminó (se guarda en sus preferencias).
  */
 export function OnboardingLink({ ws }: { ws: string }) {
-	const me = useMe();
-	const { state, loaded } = useOnboardingState(me.data?.id);
-	if (!loaded || state.dismissed) return null;
+	const preferences = usePreferences(ws);
+	if (!preferences.data || preferences.data.onboarding.dismissed) return null;
 	return (
 		<p className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-rule pt-4 text-sm text-paper-3">
 			¿Prefieres ir paso a paso, con zona horaria y divisas?

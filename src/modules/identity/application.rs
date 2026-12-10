@@ -5,7 +5,7 @@
 use std::sync::OnceLock;
 
 use chrono::{DateTime, Duration, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::config::AuthConfig;
 use crate::infrastructure::jobs::{self, NewJob};
 use crate::infrastructure::mail::OutgoingEmail;
+use crate::modules::finance::application as finance;
 /// Rol de workspace, reexportado para que otros módulos lo usen a través de la fachada.
 pub use crate::modules::identity::domain::Role;
 
@@ -28,6 +29,7 @@ use crate::modules::identity::tokens::{
 };
 use crate::shared::errors::AppError;
 use crate::shared::ids::new_id;
+use crate::shared::money::CurrencyCode;
 use crate::shared::pagination::{Cursor, Page, PageRequest, split_page};
 use crate::shared::time::{Tz, parse_timezone};
 
@@ -104,6 +106,9 @@ pub struct WorkspaceView {
     /// Zona horaria IANA con la que se cortan los días de los informes (ADR 0012).
     #[schema(example = "America/La_Paz")]
     pub timezone: String,
+    /// Divisas de trabajo del workspace, en el orden en que se eligieron: las
+    /// que los clientes ofrecen primero. Vacía si no se han elegido.
+    pub working_currencies: Vec<String>,
     /// Rol del usuario que consulta.
     pub role: Option<Role>,
     /// Fecha de creación.
@@ -186,6 +191,7 @@ fn workspace_view(row: repo::WorkspaceRow, role: Role) -> WorkspaceView {
         name: row.name,
         kind: row.kind,
         timezone: row.timezone,
+        working_currencies: row.working_currencies,
         role: Some(role),
         created_at: row.created_at,
     }
@@ -841,6 +847,7 @@ pub async fn list_workspaces(
                 name: row.name,
                 kind: row.kind,
                 timezone: row.timezone,
+                working_currencies: row.working_currencies,
                 role: Some(parse_role(&row.role)?),
                 created_at: row.created_at,
             })
@@ -879,20 +886,59 @@ pub async fn get_workspace(
     Ok(workspace_view(row, role))
 }
 
-/// Cambia el nombre y/o la zona horaria IANA de un workspace; un campo ausente
-/// no cambia. El handler exige rol admin o superior.
+/// Divisas de trabajo que admite como máximo un workspace.
+pub const WORKING_CURRENCIES_MAX: usize = 20;
+
+/// Sin repetidos, conservando el orden, y solo códigos que Finance muestra a
+/// este workspace (catálogo global o divisas propias).
+async fn validate_working_currencies(
+    db: &PgPool,
+    workspace_id: Uuid,
+    raw: &[String],
+) -> Result<Vec<String>, AppError> {
+    let invalid = |message: &str| AppError::invalid_field("working_currencies", message);
+    let mut codes: Vec<String> = Vec::new();
+    for code in raw {
+        let code = CurrencyCode::new(code).map_err(|_| invalid("invalid currency code"))?;
+        if !codes.iter().any(|known| known == code.as_str()) {
+            codes.push(String::from(code));
+        }
+        if codes.len() > WORKING_CURRENCIES_MAX {
+            return Err(invalid("at most 20 currencies"));
+        }
+    }
+    let visible = finance::currency_scales(db, workspace_id, &codes).await?;
+    if codes.iter().any(|code| !visible.contains_key(code)) {
+        return Err(invalid("unknown currency in this workspace"));
+    }
+    Ok(codes)
+}
+
+/// Cambia el nombre, la zona horaria IANA y/o las divisas de trabajo de un
+/// workspace; un campo ausente no cambia. El handler exige rol admin o superior.
 pub async fn update_workspace(
     db: &PgPool,
     workspace_id: Uuid,
     role: Role,
     name_raw: Option<&str>,
     timezone_raw: Option<&str>,
+    working_currencies_raw: Option<&[String]>,
 ) -> Result<WorkspaceView, AppError> {
     let name = name_raw.map(validate_workspace_name).transpose()?;
     let timezone = timezone_raw.map(validate_timezone).transpose()?;
-    let row = repo::update_workspace(db, workspace_id, name.as_deref(), timezone.as_deref())
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let working_currencies = match working_currencies_raw {
+        Some(raw) => Some(validate_working_currencies(db, workspace_id, raw).await?),
+        None => None,
+    };
+    let row = repo::update_workspace(
+        db,
+        workspace_id,
+        name.as_deref(),
+        timezone.as_deref(),
+        working_currencies.as_deref(),
+    )
+    .await?
+    .ok_or(AppError::NotFound)?;
     Ok(workspace_view(row, role))
 }
 
@@ -910,6 +956,149 @@ pub async fn workspace_timezone(
             "workspace {workspace_id} has an unknown time zone: {raw}"
         )))
     })
+}
+
+// -------------------------------------------------------------- preferencias
+
+/// Horas de capacidad diaria que admite una preferencia.
+pub const DAILY_CAPACITY_HOURS: std::ops::RangeInclusive<u8> = 1..=16;
+
+/// Pasos de la guía de inicio que un miembro puede dar por hechos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OnboardingStep {
+    /// Confirmó la zona horaria del workspace.
+    Timezone,
+    /// Eligió las divisas de trabajo.
+    Currencies,
+    /// Creó su primer proyecto.
+    Project,
+    /// Arrancó el temporizador.
+    Timer,
+    /// Abrió una cuenta o decidió no hacerlo todavía.
+    Account,
+}
+
+impl OnboardingStep {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Timezone => "timezone",
+            Self::Currencies => "currencies",
+            Self::Project => "project",
+            Self::Timer => "timer",
+            Self::Account => "account",
+        }
+    }
+
+    fn parse(raw: &str) -> Option<Self> {
+        [
+            Self::Timezone,
+            Self::Currencies,
+            Self::Project,
+            Self::Timer,
+            Self::Account,
+        ]
+        .into_iter()
+        .find(|step| step.as_str() == raw)
+    }
+}
+
+/// Progreso de la guía de inicio de un miembro.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OnboardingPreferences {
+    /// `true` si cerró o terminó la guía.
+    pub dismissed: bool,
+    /// Pasos que dio por hechos, sin repetidos.
+    pub completed_steps: Vec<OnboardingStep>,
+}
+
+/// Preferencias de un miembro en un workspace. `PUT` las reemplaza enteras.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MemberPreferences {
+    /// Horas disponibles al día (1 a 16); `null` si no las ha elegido, y
+    /// entonces el cliente usa 8.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required, minimum = 1, maximum = 16)]
+    pub daily_capacity_hours: Option<u8>,
+    /// Guía de inicio.
+    pub onboarding: OnboardingPreferences,
+}
+
+fn preferences_view(row: repo::PreferencesRow) -> Result<MemberPreferences, AppError> {
+    let completed_steps = row
+        .onboarding_completed_steps
+        .iter()
+        .map(|raw| {
+            OnboardingStep::parse(raw).ok_or_else(|| {
+                AppError::internal(std::io::Error::other(format!(
+                    "unknown onboarding step: {raw}"
+                )))
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(MemberPreferences {
+        daily_capacity_hours: row
+            .daily_capacity_hours
+            .map(|hours| u8::try_from(hours).map_err(AppError::internal))
+            .transpose()?,
+        onboarding: OnboardingPreferences {
+            dismissed: row.onboarding_dismissed,
+            completed_steps,
+        },
+    })
+}
+
+/// Preferencias del miembro; las vacías si nunca guardó ninguna.
+pub async fn get_preferences(
+    db: &PgPool,
+    workspace_id: Uuid,
+    user_id: Uuid,
+) -> Result<MemberPreferences, AppError> {
+    repo::find_preferences(db, workspace_id, user_id)
+        .await?
+        .map(preferences_view)
+        .unwrap_or_else(|| Ok(MemberPreferences::default()))
+}
+
+/// Reemplaza las preferencias del miembro. Cada miembro solo toca las suyas,
+/// sea cual sea su rol.
+pub async fn save_preferences(
+    db: &PgPool,
+    workspace_id: Uuid,
+    user_id: Uuid,
+    input: MemberPreferences,
+) -> Result<MemberPreferences, AppError> {
+    if let Some(hours) = input.daily_capacity_hours
+        && !DAILY_CAPACITY_HOURS.contains(&hours)
+    {
+        return Err(AppError::invalid_field(
+            "daily_capacity_hours",
+            "must be between 1 and 16",
+        ));
+    }
+    let mut steps = input.onboarding.completed_steps;
+    steps.sort_unstable();
+    steps.dedup();
+    let steps: Vec<&str> = steps.into_iter().map(OnboardingStep::as_str).collect();
+    let row = repo::upsert_preferences(
+        db,
+        workspace_id,
+        user_id,
+        input.daily_capacity_hours.map(i16::from),
+        input.onboarding.dismissed,
+        &steps,
+    )
+    .await
+    .map_err(
+        |err| match err.as_database_error().and_then(|db| db.code()) {
+            // Dejó de ser miembro entre la autorización y la escritura.
+            Some(code) if code == "23503" => AppError::NotFound,
+            _ => AppError::from(err),
+        },
+    )?;
+    preferences_view(row)
 }
 
 // ------------------------------------------------------------------ miembros
@@ -982,8 +1171,59 @@ pub async fn change_member_role(
     if current == Role::Owner || current > actor_role || new_role > actor_role {
         return Err(AppError::Forbidden);
     }
-    repo::update_member_role(db, workspace_id, target, new_role.as_str()).await?;
+    if repo::update_member_role(db, workspace_id, target, new_role.as_str()).await? == 0 {
+        // Entre la comprobación y la escritura salió o pasó a ser owner.
+        target_role(db, workspace_id, target).await?;
+        return Err(AppError::Forbidden);
+    }
     Ok(())
+}
+
+/// Traspasa la propiedad de un workspace compartido: `new_owner` pasa a `owner`
+/// y quien lo era, a `admin` (y ya puede salir si quiere).
+///
+/// - Solo el owner (403).
+/// - Un workspace personal no se traspasa (409).
+/// - `new_owner` debe ser otro miembro (422 en `user_id`).
+pub async fn transfer_ownership(
+    db: &PgPool,
+    workspace_id: Uuid,
+    owner: Uuid,
+    new_owner: Uuid,
+) -> Result<WorkspaceView, AppError> {
+    let invalid = |message: &str| AppError::invalid_field("user_id", message);
+    let mut tx = db.begin().await?;
+    let workspace = repo::find_workspace(&mut *tx, workspace_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if workspace.kind == "personal" {
+        return Err(AppError::Conflict {
+            message: "a personal workspace cannot be transferred".to_owned(),
+        });
+    }
+    // Con las filas bloqueadas se vuelve a comprobar quién es el owner: otro
+    // traspaso simultáneo puede haberlo cambiado.
+    let roles = repo::lock_member_roles(&mut *tx, workspace_id, &[owner, new_owner]).await?;
+    let role_of = |user: Uuid| {
+        roles
+            .iter()
+            .find(|(id, _)| *id == user)
+            .map(|(_, role)| role.as_str())
+    };
+    if role_of(owner) != Some(Role::Owner.as_str()) {
+        return Err(AppError::Forbidden);
+    }
+    if new_owner == owner {
+        return Err(invalid("is already the owner"));
+    }
+    if role_of(new_owner).is_none() {
+        return Err(invalid("must be a member of the workspace"));
+    }
+    // En este orden: nunca hay dos owners (índice único parcial).
+    repo::set_transferred_role(&mut *tx, workspace_id, owner, Role::Admin.as_str()).await?;
+    repo::set_transferred_role(&mut *tx, workspace_id, new_owner, Role::Owner.as_str()).await?;
+    tx.commit().await?;
+    Ok(workspace_view(workspace, Role::Admin))
 }
 
 /// Quita a un miembro, o saca del workspace a quien lo pide si `target` es él mismo
@@ -1005,7 +1245,10 @@ pub async fn remove_member(
     if current == Role::Owner || current > actor_role {
         return Err(AppError::Forbidden);
     }
-    repo::delete_member(db, workspace_id, target).await?;
+    if repo::delete_member(db, workspace_id, target).await? == 0 {
+        target_role(db, workspace_id, target).await?;
+        return Err(AppError::Forbidden);
+    }
     Ok(())
 }
 

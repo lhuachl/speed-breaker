@@ -25,6 +25,7 @@ pub struct WorkspaceRow {
     pub name: String,
     pub kind: String,
     pub timezone: String,
+    pub working_currencies: Vec<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -34,6 +35,7 @@ pub struct WorkspaceWithRoleRow {
     pub name: String,
     pub kind: String,
     pub timezone: String,
+    pub working_currencies: Vec<String>,
     pub role: String,
     pub created_at: DateTime<Utc>,
 }
@@ -285,6 +287,60 @@ pub async fn insert_identity(
     .map(|_| ())
 }
 
+// -------------------------------------------------------------- preferencias
+
+/// Preferencias guardadas de un miembro en un workspace.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct PreferencesRow {
+    pub daily_capacity_hours: Option<i16>,
+    pub onboarding_dismissed: bool,
+    pub onboarding_completed_steps: Vec<String>,
+}
+
+pub async fn find_preferences(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    user_id: Uuid,
+) -> sqlx::Result<Option<PreferencesRow>> {
+    sqlx::query_as::<_, PreferencesRow>(
+        "SELECT daily_capacity_hours, onboarding_dismissed, onboarding_completed_steps
+           FROM workspace_member_preferences
+          WHERE workspace_id = $1 AND user_id = $2",
+    )
+    .bind(workspace_id)
+    .bind(user_id)
+    .fetch_optional(exec)
+    .await
+}
+
+pub async fn upsert_preferences(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    user_id: Uuid,
+    daily_capacity_hours: Option<i16>,
+    onboarding_dismissed: bool,
+    onboarding_completed_steps: &[&str],
+) -> sqlx::Result<PreferencesRow> {
+    sqlx::query_as::<_, PreferencesRow>(
+        "INSERT INTO workspace_member_preferences (workspace_id, user_id,
+             daily_capacity_hours, onboarding_dismissed, onboarding_completed_steps)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (workspace_id, user_id) DO UPDATE
+            SET daily_capacity_hours = EXCLUDED.daily_capacity_hours,
+                onboarding_dismissed = EXCLUDED.onboarding_dismissed,
+                onboarding_completed_steps = EXCLUDED.onboarding_completed_steps,
+                updated_at = now()
+         RETURNING daily_capacity_hours, onboarding_dismissed, onboarding_completed_steps",
+    )
+    .bind(workspace_id)
+    .bind(user_id)
+    .bind(daily_capacity_hours)
+    .bind(onboarding_dismissed)
+    .bind(onboarding_completed_steps)
+    .fetch_one(exec)
+    .await
+}
+
 // ------------------------------------------------------------ workspaces
 
 /// Crea un workspace con la zona horaria de quien lo crea (ADR 0012).
@@ -328,7 +384,8 @@ pub async fn find_workspace(
     id: Uuid,
 ) -> sqlx::Result<Option<WorkspaceRow>> {
     sqlx::query_as::<_, WorkspaceRow>(
-        "SELECT id, name, kind, timezone, created_at FROM workspaces WHERE id = $1",
+        "SELECT id, name, kind, timezone, working_currencies, created_at
+           FROM workspaces WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(exec)
@@ -342,7 +399,7 @@ pub async fn list_user_workspaces(
     page: &PageRequest,
 ) -> sqlx::Result<Vec<WorkspaceWithRoleRow>> {
     sqlx::query_as::<_, WorkspaceWithRoleRow>(
-        "SELECT w.id, w.name, w.kind, w.timezone, m.role, w.created_at
+        "SELECT w.id, w.name, w.kind, w.timezone, w.working_currencies, m.role, w.created_at
          FROM workspace_members m
          JOIN workspaces w ON w.id = m.workspace_id
          WHERE m.user_id = $1
@@ -373,22 +430,26 @@ pub async fn membership_role(
     .await
 }
 
-/// Cambia el nombre y/o la zona horaria; `None` deja el valor como está.
+/// Cambia el nombre, la zona horaria y/o las divisas de trabajo; `None` deja el
+/// valor como está.
 pub async fn update_workspace(
     exec: impl PgExecutor<'_>,
     workspace_id: Uuid,
     name: Option<&str>,
     timezone: Option<&str>,
+    working_currencies: Option<&[String]>,
 ) -> sqlx::Result<Option<WorkspaceRow>> {
     sqlx::query_as::<_, WorkspaceRow>(
         "UPDATE workspaces
-         SET name = COALESCE($2, name), timezone = COALESCE($3, timezone), updated_at = now()
+         SET name = COALESCE($2, name), timezone = COALESCE($3, timezone),
+             working_currencies = COALESCE($4, working_currencies), updated_at = now()
          WHERE id = $1
-         RETURNING id, name, kind, timezone, created_at",
+         RETURNING id, name, kind, timezone, working_currencies, created_at",
     )
     .bind(workspace_id)
     .bind(name)
     .bind(timezone)
+    .bind(working_currencies)
     .fetch_optional(exec)
     .await
 }
@@ -452,13 +513,54 @@ pub async fn update_member_role(
     user_id: Uuid,
     role: &str,
 ) -> sqlx::Result<u64> {
+    // El owner solo cambia con un traspaso: la condición también cubre uno que
+    // se confirme entre la comprobación y esta escritura.
+    sqlx::query(
+        "UPDATE workspace_members SET role = $3
+          WHERE workspace_id = $1 AND user_id = $2 AND role <> 'owner'",
+    )
+    .bind(workspace_id)
+    .bind(user_id)
+    .bind(role)
+    .execute(exec)
+    .await
+    .map(|r| r.rows_affected())
+}
+
+/// Roles de esos miembros, bloqueando sus filas hasta el final de la
+/// transacción. El orden fijo evita interbloqueos entre traspasos.
+pub async fn lock_member_roles(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    user_ids: &[Uuid],
+) -> sqlx::Result<Vec<(Uuid, String)>> {
+    sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT user_id, role FROM workspace_members
+          WHERE workspace_id = $1 AND user_id = ANY($2)
+          ORDER BY user_id
+            FOR UPDATE",
+    )
+    .bind(workspace_id)
+    .bind(user_ids)
+    .fetch_all(exec)
+    .await
+}
+
+/// Escribe el rol de un miembro sin proteger al owner: solo para el traspaso de
+/// propiedad, con las filas ya bloqueadas.
+pub async fn set_transferred_role(
+    exec: impl PgExecutor<'_>,
+    workspace_id: Uuid,
+    user_id: Uuid,
+    role: &str,
+) -> sqlx::Result<()> {
     sqlx::query("UPDATE workspace_members SET role = $3 WHERE workspace_id = $1 AND user_id = $2")
         .bind(workspace_id)
         .bind(user_id)
         .bind(role)
         .execute(exec)
         .await
-        .map(|r| r.rows_affected())
+        .map(|_| ())
 }
 
 pub async fn delete_member(
@@ -466,12 +568,15 @@ pub async fn delete_member(
     workspace_id: Uuid,
     user_id: Uuid,
 ) -> sqlx::Result<u64> {
-    sqlx::query("DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2")
-        .bind(workspace_id)
-        .bind(user_id)
-        .execute(exec)
-        .await
-        .map(|r| r.rows_affected())
+    sqlx::query(
+        "DELETE FROM workspace_members
+          WHERE workspace_id = $1 AND user_id = $2 AND role <> 'owner'",
+    )
+    .bind(workspace_id)
+    .bind(user_id)
+    .execute(exec)
+    .await
+    .map(|r| r.rows_affected())
 }
 
 // ------------------------------------------------------------ invitaciones

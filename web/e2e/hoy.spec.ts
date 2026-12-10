@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { createFirstProject, registerViaUi } from "./helpers";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import { createFirstProject, loginViaUi, registerViaUi } from "./helpers";
 
 test("first project, start the timer, stop it and see the time on Hoy", async ({
 	page,
@@ -84,4 +84,61 @@ test("navigating keeps the shell and the running timer", async ({ page }) => {
 			.getByRole("button", { name: /Iniciar temporizador/ })
 			.filter({ visible: true }),
 	).toBeVisible();
+});
+
+/** Otro navegador: sin cookies ni `localStorage` del primero. */
+async function otherBrowser(browser: Browser): Promise<Page> {
+	const context = await browser.newContext({
+		locale: "es-ES",
+		timezoneId: "America/La_Paz",
+		viewport: { width: 1440, height: 900 },
+	});
+	return context.newPage();
+}
+
+test("the daily capacity follows the account to another browser", async ({
+	page,
+	browser,
+}) => {
+	const { email } = await registerViaUi(page);
+	await createFirstProject(page, "Proyecto capacidad");
+	await expect(page.getByText(/de 8 h de capacidad/)).toBeVisible();
+
+	await page
+		.getByRole("button", { name: "Cambiar la capacidad del día" })
+		.click();
+	const saved = page.waitForResponse(
+		(response) =>
+			response.url().includes("/me/preferences") &&
+			response.request().method() === "PUT",
+	);
+	await page.getByRole("slider", { name: "Capacidad del día" }).fill("6");
+	expect((await saved).ok()).toBe(true);
+	await expect(page.getByText(/de 6 h de capacidad/)).toBeVisible();
+
+	const second = await otherBrowser(browser);
+	await loginViaUi(second, email);
+	await expect(second.getByText(/de 6 h de capacidad/)).toBeVisible();
+	await second.context().close();
+});
+
+test("a capacity kept by the browser is uploaded once and removed", async ({
+	page,
+}) => {
+	await registerViaUi(page);
+	await createFirstProject(page, "Proyecto anterior");
+	await expect(page.getByText(/de 8 h de capacidad/)).toBeVisible();
+	const key = await page.evaluate(async () => {
+		const me = (await (await fetch("/bff/v1/users/me")).json()) as {
+			id: string;
+		};
+		window.localStorage.setItem(`sb.capacity.${me.id}`, "5");
+		return `sb.capacity.${me.id}`;
+	});
+
+	await page.reload();
+	await expect(page.getByText(/de 5 h de capacidad/)).toBeVisible();
+	expect(
+		await page.evaluate((name) => window.localStorage.getItem(name), key),
+	).toBeNull();
 });

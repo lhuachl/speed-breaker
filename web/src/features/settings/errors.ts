@@ -26,6 +26,12 @@ export const catalog: ErrorCatalog = {
 				"No puedes quitar a un propietario ni a alguien con un rol por encima del tuyo.",
 			RESOURCE_NOT_FOUND: "Esa persona ya no es miembro del workspace.",
 		},
+		"settings.transfer": {
+			FORBIDDEN: "Solo el propietario puede transferir el workspace.",
+			CONFLICT: "Un workspace personal no se puede transferir.",
+			VALIDATION_FAILED:
+				"Esa persona ya no es miembro del workspace. Recarga la página.",
+		},
 		"settings.leave": {
 			FORBIDDEN:
 				"El propietario no puede salir: el workspace se quedaría sin dueño.",

@@ -6,11 +6,11 @@ import {
 	progress,
 	type StepFacts,
 } from "./steps";
-import { EMPTY_STATE, parseState } from "./storage";
 
 const fresh: StepFacts = {
 	zoneConfirmed: false,
 	currencyCount: 0,
+	currenciesConfirmed: false,
 	projectCount: 0,
 	hasTime: false,
 	accountCount: 0,
@@ -34,6 +34,12 @@ describe("onboarding steps", () => {
 		expect(nextStep(measuring)).toBe("cuenta");
 	});
 
+	it("accepts currencies a member can only acknowledge", () => {
+		expect(isDone("divisas", { ...fresh, currenciesConfirmed: true })).toBe(
+			true,
+		);
+	});
+
 	it("treats the account as optional: skipping it finishes the guide", () => {
 		const measuring: StepFacts = {
 			...fresh,
@@ -47,31 +53,6 @@ describe("onboarding steps", () => {
 		expect(progress({ ...measuring, accountCount: 1 })).toEqual({
 			done: 5,
 			total: 5,
-		});
-	});
-});
-
-describe("onboarding storage", () => {
-	it("falls back to an empty state for missing or corrupt data", () => {
-		expect(parseState(null)).toEqual(EMPTY_STATE);
-		expect(parseState("{not json")).toEqual(EMPTY_STATE);
-		expect(parseState("[1,2]")).toEqual(EMPTY_STATE);
-	});
-
-	it("keeps only well-formed fields", () => {
-		const state = parseState(
-			JSON.stringify({
-				dismissed: true,
-				zones: { a: true, b: "yes" },
-				currencies: { a: ["USD", 3, "BOB"], b: "EUR" },
-				accountSkipped: { a: true },
-			}),
-		);
-		expect(state).toEqual({
-			dismissed: true,
-			zones: { a: true },
-			currencies: { a: ["USD", "BOB"] },
-			accountSkipped: { a: true },
 		});
 	});
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { registerViaUi } from "./helpers";
+import { loginViaUi, registerViaUi } from "./helpers";
 
 test("a new user goes from the empty Hoy to measuring time through the guide", async ({
 	page,
@@ -49,8 +49,11 @@ test("a new user goes from the empty Hoy to measuring time through the guide", a
 	).toBeVisible();
 });
 
-test("skipping the guide hides it from Hoy for that user", async ({ page }) => {
-	const { workspaceUrl } = await registerViaUi(page);
+test("skipping the guide hides it from Hoy for that user", async ({
+	page,
+	browser,
+}) => {
+	const { email, workspaceUrl } = await registerViaUi(page);
 	await page.goto(`${workspaceUrl}/bienvenida`);
 	await page.getByRole("button", { name: "Saltar la guía" }).click();
 	await page.waitForURL(/\/hoy$/);
@@ -60,4 +63,19 @@ test("skipping the guide hides it from Hoy for that user", async ({ page }) => {
 	await expect(
 		page.getByRole("link", { name: "Abrir la guía de inicio" }),
 	).toHaveCount(0);
+
+	// Va con la cuenta, no con el navegador.
+	const context = await browser.newContext({
+		locale: "es-ES",
+		timezoneId: "America/La_Paz",
+	});
+	const other = await context.newPage();
+	await loginViaUi(other, email);
+	await expect(
+		other.getByRole("heading", { name: "Tu primer proyecto" }),
+	).toBeVisible();
+	await expect(
+		other.getByRole("link", { name: "Abrir la guía de inicio" }),
+	).toHaveCount(0);
+	await context.close();
 });
