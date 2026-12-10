@@ -1,0 +1,117 @@
+# App Android (mobile/, ADR 0016): tipos, lint, pruebas y un APK de release
+# firmado con la clave de depuración que genera Expo, como artefacto. Sin
+# secretos ni servicios externos; no publica en ninguna tienda.
+name: Mobile
+
+on:
+  push:
+    branches: [develop, main]
+    # El contrato OpenAPI también: la app genera sus tipos desde él.
+    paths:
+      - mobile/**
+      - web/src/lib/api/openapi.json
+      - .github/workflows/mobile.yml
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - mobile/**
+      - web/src/lib/api/openapi.json
+      - .github/workflows/mobile.yml
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Tipos, lint y pruebas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # La versión de pnpm sale de `packageManager` en mobile/package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: mobile/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+
+      - name: Dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Tipos de la API al día, tsc y Biome
+        run: pnpm check
+
+      - name: Jest
+        run: pnpm test
+
+  apk:
+    name: APK de release (firma de depuración)
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Opcional: variable del repositorio para apuntar el APK a otro servidor.
+      # Vacía, vale el de mobile/src/api/server.ts.
+      EXPO_PUBLIC_API_URL: ${{ vars.MOBILE_API_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: mobile/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+
+      - name: Dependencias
+        working-directory: mobile
+        run: pnpm install --frozen-lockfile
+
+      - name: Proyecto nativo (expo prebuild)
+        working-directory: mobile
+        env:
+          CI: "1"
+        run: pnpm exec expo prebuild --platform android --no-install
+
+      # Después del prebuild: la caché de Gradle se calcula con sus ficheros.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            mobile/android/**/*.gradle*
+            mobile/android/**/gradle-wrapper.properties
+            mobile/pnpm-lock.yaml
+
+      - name: Compilar el APK (arm64 y armv7)
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+
+      - name: Subir el APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: speed-breaker-apk-${{ github.run_number }}
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14

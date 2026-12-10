@@ -3,8 +3,8 @@
  * Habla directamente con la API: las rutas son las del README sin `/api/v1`.
  */
 import createClient from "openapi-fetch";
+import type { components, paths } from "../../generated/api";
 import { ApiError, toApiError } from "./errors";
-import type { components, paths } from "./schema";
 
 export type ApiPaths = {
 	[K in keyof paths as K extends `/api/v1${infer Rest}`

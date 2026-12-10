@@ -14,8 +14,8 @@
     "lint": "biome check --json-formatter-enabled=false --skip=correctness/noReactNativeRawText src test scripts",
     "format": "biome check --json-formatter-enabled=false --skip=correctness/noReactNativeRawText --write src test scripts",
     "test": "jest",
-    "gen:api": "openapi-typescript ../web/src/lib/api/openapi.json -o src/api/schema.d.ts",
-    "check:api": "openapi-typescript ../web/src/lib/api/openapi.json -o src/api/schema.d.ts --check",
+    "gen:api": "openapi-typescript ../web/src/lib/api/openapi.json -o generated/api.d.ts",
+    "check:api": "openapi-typescript ../web/src/lib/api/openapi.json -o generated/api.d.ts --check",
     "check": "pnpm check:api && pnpm typecheck && pnpm lint",
     "doctor": "pnpm dlx expo-doctor"
   },
