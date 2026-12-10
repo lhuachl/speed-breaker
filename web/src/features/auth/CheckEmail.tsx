@@ -29,7 +29,7 @@ export function CheckEmail({ email, next, onBack }: CheckEmailProps) {
 				</h1>
 				<p className="text-paper-2">
 					Escribimos a{" "}
-					<strong className="font-semibold break-all text-paper">
+					<strong className="font-semibold text-paper [overflow-wrap:anywhere]">
 						{email}
 					</strong>
 					. Abre el enlace del correo para continuar.

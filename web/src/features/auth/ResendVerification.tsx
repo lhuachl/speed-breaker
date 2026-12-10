@@ -35,7 +35,7 @@ export function ResendVerification({ email }: { email: string }) {
 			>
 				{status === "pending" ? "Enviando…" : "Reenviar el correo"}
 			</Button>
-			<p role="status" className="text-sm text-paper-2 empty:hidden">
+			<p role="status" className="text-sm text-paper-2 empty:sr-only">
 				{status === "sent"
 					? "Pedido. Si la cuenta está sin confirmar, te llegará otro enlace en un momento."
 					: ""}

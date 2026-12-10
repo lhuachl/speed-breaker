@@ -126,7 +126,7 @@ function NewLink({ missing, next }: { missing: boolean; next: string | null }) {
 				<Button type="submit" size="lg" disabled={!mounted || pending}>
 					{pending ? "Enviando…" : "Enviar otro enlace"}
 				</Button>
-				<p role="status" className="text-sm text-paper-2 empty:hidden">
+				<p role="status" className="text-sm text-paper-2 empty:sr-only">
 					{sent
 						? "Pedido. Si la cuenta está sin confirmar, te llegará un enlace en un momento."
 						: ""}
