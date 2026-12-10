@@ -8,6 +8,7 @@ import { useMounted } from "@/hooks/use-mounted";
 import { type DescribedError, describeError } from "@/lib/errors";
 import { routes, safeNext } from "@/lib/routes";
 import { postSession } from "./api";
+import { ResendVerification } from "./ResendVerification";
 
 interface LoginFormProps {
 	next: string | null;
@@ -20,6 +21,8 @@ export function LoginForm({ next }: LoginFormProps) {
 	const mounted = useMounted();
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<DescribedError | null>(null);
+	// El email cuya contraseña era correcta pero que falta por confirmar.
+	const [unverified, setUnverified] = useState<string | null>(null);
 	const forInvitation = next?.startsWith("/invitacion") ?? false;
 
 	// Campos no controlados: lo que se escribe antes de hidratar no se pierde.
@@ -41,11 +44,14 @@ export function LoginForm({ next }: LoginFormProps) {
 		}
 		setPending(true);
 		setError(null);
+		setUnverified(null);
 		try {
 			await postSession("/bff/auth/login", { email, password });
 			window.location.assign(safeNext(next, "/"));
 		} catch (err) {
-			setError(describeError(err, "auth.login"));
+			const described = describeError(err, "auth.login");
+			setError(described);
+			if (described.code === "EMAIL_NOT_VERIFIED") setUnverified(email);
 			setPending(false);
 		}
 	};
@@ -104,6 +110,9 @@ export function LoginForm({ next }: LoginFormProps) {
 					{pending ? "Entrando…" : "Entrar"}
 				</Button>
 			</form>
+			{unverified ? (
+				<ResendVerification key={unverified} email={unverified} />
+			) : null}
 			<p className="text-sm text-paper-3">
 				¿Aún no tienes cuenta?{" "}
 				<a

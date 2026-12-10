@@ -41,7 +41,7 @@ Biome se ejecuta con su configuración por defecto (`biome.json` está protegido
 ```
 src/
   pages/                      rutas (español). /w/[ws]/<sección> = workspace en la URL (ADR 0001)
-    bff/auth/*.ts             login, registro, logout: cookies httpOnly
+    bff/auth/*.ts             login, registro, verificación, reenvío, logout: cookies httpOnly
     bff/v1/[...path].ts       proxy autenticado a /api/v1
   middleware.ts               sesión → redirecciones, CSRF, cabeceras de seguridad
   layouts/                    AppLayout (riel + barra superior), AuthLayout, BaseHead
@@ -192,4 +192,4 @@ export const commands: CommandProvider = ({ ws }) => [
 ### Pruebas
 
 - **Vitest** (`src/**/*.test.ts(x)`): utilidades puras directamente; componentes con `renderWithClient(ui, client)` de `src/test/render.tsx`, sembrando la caché con `client.setQueryData(qk.x(...), datos)` o simulando `fetch` con `vi.stubGlobal("fetch", …)` (el cliente resuelve `fetch` en cada llamada). Ejemplo completo: `components/timer/TimerStrip.test.tsx`.
-- **Playwright** (`e2e/*.spec.ts`): flujos de usuario reales con datos sintéticos (`uniqueEmail()` en `example.test`). Usa `registerViaUi`, `loginViaUi` y `createFirstProject` de `e2e/helpers.ts` y localiza por rol y nombre accesible. `mobile.spec.ts` corre con un Pixel 7.
+- **Playwright** (`e2e/*.spec.ts`): flujos de usuario reales con datos sintéticos (`uniqueEmail()` en `example.test`). Usa `registerViaUi` (registra y confirma el correo leyendo Mailpit, `e2e/mailpit.ts`), `loginViaUi` y `createFirstProject` de `e2e/helpers.ts` y localiza por rol y nombre accesible. `mobile.spec.ts` corre con un Pixel 7.

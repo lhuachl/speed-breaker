@@ -108,7 +108,7 @@ make web-dev                              # web en http://localhost:4321
 | `TRUST_FORWARDED_FOR` | `false` | `true` detrás de Caddy: la IP del cliente llega a la API para su rate limiting |
 | `REFRESH_TOKEN_TTL_SECONDS` | `1209600` | Vida de la cookie del refresh token (la misma que en la API) |
 
-- Rutas: `/entrar`, `/registro`, `/invitacion?token=…` y, por workspace, `/w/<id>/hoy`, `proyectos`, `tiempo`, `paginas`, `buscar`, `finanzas` y `ajustes`. `/` lleva a Hoy del workspace personal.
+- Rutas: `/entrar`, `/registro`, `/verificar?token=…`, `/invitacion?token=…` y, por workspace, `/w/<id>/hoy`, `proyectos`, `tiempo`, `paginas`, `buscar`, `finanzas` y `ajustes`. `/` lleva a Hoy del workspace personal.
 - `APP_BASE_URL` de la API debe ser el origen de la web: los correos de verificación enlazan a `/verificar?token=…` y los de invitación a `/invitations/accept?token=…`, que la web redirige a `/invitacion`.
 - `make openapi` regenera `web/src/lib/api/openapi.json` (con `speed-breaker openapi`, sin base de datos) y `schema.d.ts`. Una prueba de Rust y otra de Vitest fallan si se desfasan.
 - `make web-test` ejecuta `astro check`, Biome y Vitest; `make web-e2e`, Playwright contra la API y la web en Docker ([web/e2e/compose.yml](web/e2e/compose.yml), puerto 4398).

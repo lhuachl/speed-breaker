@@ -2,6 +2,11 @@ import type { ErrorCatalog } from "@/lib/errors";
 
 /** Mensajes de entrar, registro e invitaciones (se fusionan solos en `lib/errors.ts`). */
 export const catalog: ErrorCatalog = {
+	codes: {
+		EMAIL_NOT_VERIFIED:
+			"Todavía no confirmaste tu correo. Abre el enlace que te enviamos o pide otro.",
+		VERIFICATION_TOKEN_INVALID: "El enlace de confirmación caducó o ya se usó.",
+	},
 	scoped: {
 		"auth.login": {
 			UNAUTHENTICATED: "El email o la contraseña no coinciden.",
@@ -9,9 +14,16 @@ export const catalog: ErrorCatalog = {
 				"Demasiados intentos con este email. Espera unos minutos y vuelve a probar.",
 		},
 		"auth.register": {
-			CONFLICT: "Ya hay una cuenta con ese email. Entra con ella.",
 			RATE_LIMITED:
-				"Demasiados registros desde esta conexión. Espera un minuto.",
+				"Demasiados intentos de registro. Espera unos minutos y vuelve a probar.",
+			SERVICE_UNAVAILABLE:
+				"Ahora no podemos enviar el correo de confirmación. Prueba otra vez en un momento.",
+		},
+		"auth.resend": {
+			RATE_LIMITED:
+				"Ya pediste varios correos. Espera unos minutos antes de pedir otro.",
+			SERVICE_UNAVAILABLE:
+				"Ahora no podemos enviar correos. Prueba otra vez en un momento.",
 		},
 		"invitation.accept": {
 			FORBIDDEN:
@@ -26,6 +38,9 @@ export const catalog: ErrorCatalog = {
 		"auth.register": {
 			email: "Escribe un email válido, como nombre@dominio.com.",
 			password: "La contraseña debe tener entre 12 y 128 caracteres.",
+		},
+		"auth.resend": {
+			email: "Escribe un email válido, como nombre@dominio.com.",
 		},
 	},
 };
